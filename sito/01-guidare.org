@@ -1,0 +1,81 @@
+#+title: Guidare un agente
+#+subtitle: Dal terminale, con niente intorno
+#+nav: Guidare
+
+Serve un agente che parli ACP. Qui è Qwen Code, che lo parla da sé con
+=--acp=.
+
+* Provarlo
+
+Con un clone di [[https://github.com/avit-io/sinopia][Sinopia]] accanto a questo, e una cartella vuota:
+
+#+begin_src sh
+mkdir /tmp/prova
+emacs --batch -Q -L lisp -L ../sinopia/lisp -l campione/guida.el \
+  /tmp/prova "scrivi a.txt" qwen --acp
+#+end_src
+
+Ogni riga è un evento, e davanti c'è come sta il garzone. Quando aspetta,
+aspetta te:
+
+#+begin_example
+idle     (mode "default")
+idle     (ready "cf204894-…" …)
+working  (said "scrivi a.txt")
+working  (reply "Lo scrivo.")
+working  (use "WriteFile" "")
+waiting  (ask 0 "Writing to a.txt" …)
+Writing to a.txt? (y or n) y
+working  (answered 0 t)
+working  (change "/tmp/prova/a.txt" …)
+working  (result t "")
+working  (reply "Fatto.")
+idle     (done t)
+#+end_example
+
+Se rispondi =n= il file non c'è, e l'agente lo sa. Se non chiede niente, è
+nella sua modalità: con =qwen --acp --approval-mode default= chiede.
+
+* Come è fatto
+
+Tutto ciò che sta intorno alla fonte è in [[https://github.com/avit-io/mestiere/blob/main/campione/guida.el][campione/guida.el]]. Ha tre compiti.
+
+*Tenere la fonte.* È un valore: si mette da parte quella nuova al posto di
+quella vecchia.
+
+#+begin_src emacs-lisp
+(defun guida-happens (process news)
+  "NEWS happens to the agent in PROCESS.  Give the events it told."
+  (pcase-let ((`(,source . ,moves) (mestiere-after guida-source news)))
+    (setq guida-source source)
+    (seq-do (lambda (move) (guida-move process move)) moves)
+    (seq-map #'cadr (seq-filter (lambda (move) (eq (car move) 'tell)) moves))))
+#+end_src
+
+*Fare le mosse.* Un evento si mostra, un messaggio si manda.
+
+#+begin_src emacs-lisp
+(defun guida-move (process move)
+  "Do MOVE, for the agent that runs in PROCESS."
+  (pcase move
+    (`(tell ,event)
+     (setq guida-how (mestiere-state-after guida-how event))
+     (princ (format "%-8s %s\n" (caar guida-how) (truncate-string-to-width (format "%S" event) 90))))
+    (`(send ,_ ,message)
+     (process-send-string process (concat (json-serialize message) "\n")))))
+#+end_src
+
+*Dire che cosa succede.* Una riga dal processo è =(came 1 MESSAGGIO)=, il tuo
+sì è =(answer ID t)=, e se il processo finisce è =(ended 1)=. Il numero è
+l'avvio: se ne parte un altro, ciò che il primo aveva ancora da dire non
+conta, e non devi ricordartelo tu.
+
+* Che cosa resta a te
+
+- *Il processo*: come si lancia, dove, con quale ambiente.
+- *Ciò che si vede*: una riga, un buffer, un elenco.
+- *Le mosse, tutte e nell'ordine.* =send= si manda, =drop= vuol dire
+  lasciare ciò che si aspettava: una chiamata al modello, un comando.
+
+Uno strumento o una rete che falliscono sono una novità anche loro,
+=(failed RUN PERCHÉ)=: altrimenti il garzone lavorerebbe per sempre.

@@ -1,0 +1,303 @@
+#+title: Mestiere: il disegno
+#+subtitle: Il garzone development kit
+
+Dice che cosa Mestiere è: le parole, i valori, le leggi. È scritto al presente. Perché una
+scelta è questa e non un'altra sta in fondo.
+
+* L'idea
+
+Un garzone è un agente al lavoro. Chi lo guarda non vuole sapere se dall'altra parte c'è un
+terminale con degli hook, un processo che parla ACP o un modello con un harness: vuole sapere
+che cosa succede, e potergli dire qualcosa. Raccontare, ascoltare, chiedere, fermarsi: è il
+mestiere, ed è lo stesso in ogni bottega.
+
+1. *Una fonte è un valore, e non fa niente.* Dice che cosa c'è da fare. Lo fa chi ha un
+   processo, una rete, un buffer.
+2. *Una lingua sola.* Gli eventi sono gli stessi per ogni garzone, e lo stato viene da lì.
+3. *Le leggi sono di tutte.* Chi scrive una fonte nuova le trova già scritte.
+
+* Le parole
+
+| Parola      | Che cos'è                                                                    | Nel codice        |
+|-------------+------------------------------------------------------------------------------+-------------------|
+| *agente*    | un programma che sa lavorare da sé, o un modello con un harness              | =agent=           |
+| *fonte*     | un agente visto da qui: un valore, che cambia con ciò che succede            | =source=          |
+| *novità*    | una cosa che succede alla fonte                                              | =news=            |
+| *mossa*     | una cosa da fare                                                             | =move=            |
+| *evento*    | una cosa che un garzone racconta                                             | =told=            |
+| *stato*     | come sta: fermo, lavora, aspetta, uscito                                     | =state=           |
+| *gesto*     | ciò che gli fai tu: parlargli, rispondere, fermarlo, cambiargli modalità     | =can=             |
+| *avvio*     | una volta che l'agente è partito; per un modello, un turno                   | =run=             |
+| *chi guarda* | chi tiene la fonte, fa le mosse e mostra gli eventi: Ponteggio, uno script  |                   |
+| *harness*   | ciò che fa di un modello un agente: un prompt e degli strumenti              | =harness=         |
+
+* La fonte
+
+#+begin_example
+mestiere-after : Source × News → (Source . List Move)
+mestiere-tells : Source → List tag        ; che cosa può raccontare
+mestiere-can   : Source → List gesto      ; say, answer, stop, mode
+mestiere-asked : Source → List id         ; che cosa chiede, senza risposta
+
+News = (begin) | (say text) | (answer id yes) | (stop) | (mode id)
+     | (came run what) | (failed run why) | (ended run)
+Move = (tell event) | (send run what) | (drop)
+#+end_example
+
+=what= è l'unica cosa diversa da una fonte all'altra: ciò che viene dall'agente, e ciò che gli
+va. Chi guarda lo porta e non lo apre.
+
+| Fonte            | Che cosa viene                                | Che cosa va                       | Gesti                       |
+|------------------+-----------------------------------------------+-----------------------------------+-----------------------------|
+| =mestiere-acp=   | un messaggio JSON-RPC                         | un messaggio JSON-RPC             | tutti                       |
+| =mestiere-hooks= | =(hook JSON)=, =(key)=: il tasto con cui rispondi | =(type TEXT)=, al terminale   | =say=                       |
+| =mestiere-loop=  | =(heard …)=, =(asks …)=, =(gave …)=           | =(call …)=, =(do …)=, =(pass …)=  | =say=, =answer=, =stop=     |
+
+*Una fonte non sa quale agente sia.* Il comando, come gli si danno gli hook, che cosa
+racconta davvero Claude Code e che cosa Qwen Code sono di chi lo apre.
+
+* Gli eventi
+
+=mestiere-told=, in =lisp/mestiere-events.el=, li dice tutti. Lo stato dopo un evento è una
+funzione pura, =mestiere-state-after=, che tiene anche ciò che è aperto; ciò che di un garzone
+si sa è un'altra, =mestiere-known-after=.
+
+* Le leggi di ogni fonte
+
+I =claim= sono la legge: [[https://avit-io.github.io/capitolato/][Capitolato]] ne fa =lisp/mestiere-laws.el=. Che cosa vogliono dire le
+parole lo dice =lisp/mestiere-contract.el=, una volta per tutte le fonti.
+
+#+begin_src capitolato
+(claim Source Type)
+(claim News Type)        ; una cosa che può succederle
+(claim Move Type)
+(claim Event Type)
+
+(claim after (→ Source News Source))
+(claim to-do (→ Source News (List Move)))
+(claim told  (→ Source News (List Event)))    ; delle mosse, ciò che racconta
+#+end_src
+
+*** =a-past-run-does-nothing=
+
+Ciò che arriva da un avvio passato non cambia niente, e non fa fare niente.
+
+#+begin_src capitolato
+(claim late (→ Source News Bool))
+
+(claim it-changes-nothing
+  (Π ((source Source) (news News))
+    (→ (≡ (late source news) true)
+       (≡ (after source news) source))))
+
+(claim nothing-is-to-do
+  (Π ((source Source) (news News))
+    (→ (≡ (late source news) true)
+       (≡ (to-do source news) nil))))
+#+end_src
+
+*** =a-source-tells-what-it-says-it-tells=
+
+Racconta solo eventi che ha dichiarato.
+
+#+begin_src capitolato
+(claim undeclared (→ Source (List Event) Nat))
+
+(claim a-source-tells-what-it-says-it-tells
+  (Π ((source Source) (news News))
+    (≡ (undeclared source (told source news)) 0)))
+#+end_src
+
+*** =who-listens-knows-if-it-waits=
+
+Dagli eventi si sa se aspetta te: è così se e solo se la fonte ha una domanda aperta.
+
+#+begin_src capitolato
+(claim asking (→ Source Bool))
+(claim lived  (→ (List News) Source))         ; una a cui è successo questo
+(claim waits  (→ (List News) Bool))           ; aspetta, per chi ne ha sentito gli eventi?
+
+(claim who-listens-knows-if-it-waits
+  (Π ((history (List News)))
+    (≡ (waits history) (asking (lived history)))))
+#+end_src
+
+*** =a-source-can-be-saved=
+
+Scritta e riletta è la stessa.
+
+#+begin_src capitolato
+(claim Text Type)
+(claim written (→ Source Text))
+(claim read    (→ Text Source))
+
+(claim a-source-can-be-saved
+  (Π ((source Source)) (≡ (read (written source)) source)))
+#+end_src
+
+*** =what-it-cannot-do-does-nothing=
+
+Un gesto che non ha dichiarato non cambia niente, e non fa fare niente.
+
+#+begin_src capitolato
+(claim Gesture Type)
+(claim can     (→ Source Gesture Bool))
+(claim gesture (→ Source Gesture News))
+
+(claim it-changes-nothing
+  (Π ((source Source) (one Gesture))
+    (→ (≡ (can source one) false)
+       (≡ (after source (gesture source one)) source))))
+
+(claim nothing-is-to-do
+  (Π ((source Source) (one Gesture))
+    (→ (≡ (can source one) false)
+       (≡ (to-do source (gesture source one)) nil))))
+#+end_src
+
+*** =a-line-is-not-an-answer=
+
+A chi aspetta una risposta non si manda una riga: la prenderebbe per quella.
+
+#+begin_src capitolato
+(claim line News)                             ; gli dici una riga
+(claim sent (→ (List Move) Nat))              ; quante cose partono per l'agente
+
+(claim a-line-is-not-an-answer
+  (Π ((source Source))
+    (→ (≡ (asking source) true)
+       (≡ (sent (to-do source line)) 0))))
+#+end_src
+
+** Le leggi di chi si può rispondere
+
+*** =an-answer-is-to-a-question=
+
+La risposta arriva una volta a chi l'ha chiesta, e a una domanda che non c'è più non si risponde.
+
+#+begin_src capitolato
+(claim Ask Type)                              ; una domanda, aperta o no
+(claim Answer Type)                           ; sì o no
+(claim asks    (→ Source Ask Bool))
+(claim answers (→ Source Ask Answer News))
+
+(claim it-arrives-once
+  (Π ((source Source) (ask Ask) (answer Answer))
+    (→ (≡ (asks source ask) true)
+       (≡ (sent (to-do source (answers source ask answer))) 1))))
+
+(claim it-is-asked-no-more
+  (Π ((source Source) (ask Ask) (answer Answer))
+    (→ (≡ (asks source ask) true)
+       (≡ (asks (after source (answers source ask answer)) ask) false))))
+
+(claim nobody-asked-nobody-hears
+  (Π ((source Source) (ask Ask) (answer Answer))
+    (→ (≡ (asks source ask) false)
+       (≡ (to-do source (answers source ask answer)) nil))))
+#+end_src
+
+** Le leggi di chi si può fermare
+
+*** =stopped-it-asks-nothing=
+
+Fermata, non aspetta più niente da te.
+
+#+begin_src capitolato
+(claim stop News)
+
+(claim stopped-it-asks-nothing
+  (Π ((source Source))
+    (≡ (asking (after source stop)) false)))
+#+end_src
+
+** Le leggi di chi ha un processo
+
+*** =who-is-gone-is-silent=
+
+Finito il processo, finché non ricomincia non racconta niente e non riceve niente.
+
+#+begin_src capitolato
+(claim end    (→ Source News))
+(claim begins (→ News Bool))
+
+(claim who-is-gone-is-silent
+  (Π ((source Source) (news News))
+    (→ (≡ (begins news) false)
+       (≡ (to-do (after source (end source)) news) nil))))
+#+end_src
+
+* L'harness
+
+#+begin_example
+Harness = (harness prompt tools)
+Tool    = (tool name description schema plan)   ; plan: argomenti × cartella → piano | errore
+Model   = (model url name harness)
+#+end_example
+
+Uno strumento è una funzione pura, dagli argomenti a un piano di Sinopia: si prova senza
+modello e senza disco. Due harness ci sono già: =lettore=, che legge soltanto, e =operaio=, che
+scrive ed esegue comandi, chiedendo.
+
+* I permessi
+
+Con un agente intero li decide lui, e la fonte porta la domanda e la risposta. Con un modello li
+decide il piano: ciò che cambia il mondo lo dice Sinopia, e si chiede prima.
+
+| Legge                                | Che cosa dice                                                                                        |
+|--------------------------------------+------------------------------------------------------------------------------------------------------|
+| =permission-reading-asks-nothing=    | un piano che non cambia il mondo non chiede                                                          |
+| =permission-no-change-without-a-yes= | ogni scrittura e ogni comando viene dopo un sì                                                       |
+| =permission-goes-by-the-kind=        | chiede per ogni effetto che cambia il mondo, anche uno che Sinopia ancora non ha, e per nessun altro |
+| =permission-always-is-no-wider=      | dopo un «sempre» passa solo ciò che quel sempre dice                                                 |
+| =space-is-the-boundary=              | nessun percorso fuori dalla cartella diventa un piano                                                |
+
+Queste, e quelle qui sotto, sono scritte a mano: i loro test sono in =test/=.
+
+| Legge                                 | Che cosa dice                                          |
+|---------------------------------------+--------------------------------------------------------|
+| =mestiere-hook-codec-there-and-back=  | un hook scritto e riletto è lo stesso                  |
+| =mestiere-hook-codec-settles=         | un hook riscritto una volta non cambia più             |
+| =acp-patch-gives-the-new-text=        | la patch di una modifica, applicata al vecchio, dà il nuovo |
+
+* Che cosa le leggi non vedono
+
+- *Che le mosse si facciano davvero.* La fonte dice =send=; se chi guarda non lo manda, nessuna
+  legge lo sa.
+- *Che l'agente dica il vero*, e che dica tutto.
+- *Un caso troppo raro.* Le leggi provano ciò che può arrivare, e quanto spesso lo decide chi
+  scrive la fonte. Ciò che capita di rado ha un esempio suo in =test/sources-test.el=.
+
+* Le scelte
+
+** Un'interfaccia nostra, non un protocollo (2026-12-24)
+
+Verso fuori ci sono già ACP, che molti agenti parlano, e gli hook, che Codex ha preso da Claude
+Code quasi uguali. Un terzo protocollo lo parleremmo da soli. Nostra è la forma di qua: valori.
+
+** Dire che cosa fare, invece di farlo (2026-12-24)
+
+Il giro del modello stava in un buffer, fra variabili e continuazioni: non si poteva usare senza
+Ponteggio, e provarlo voleva un server finto. Come funzione si prova in un istante, e ciò che è a
+metà si può salvare.
+
+- /Dagli altri/: OpenAI Agents SDK salva un turno in attesa di un permesso; Google ADK cede un
+  evento e aspetta che sia trattato. È la stessa idea, con un valore al posto di un generatore.
+
+** ACP senza una libreria (2026-12-24)
+
+Una fonte deve sapere quale richiesta ha avuto risposta: è metà di ciò che fa un client di
+JSON-RPC, e l'altra metà è una riga per messaggio. In cambio il protocollo lo seguiamo noi.
+
+** Il «sempre» dice di che cosa (2026-12-24)
+
+Una domanda arriva col permesso che un «sempre» darebbe (=leave=). Una prima stesura ricordava la
+domanda, e chiedeva di nuovo a ogni file: tutti i test di allora erano verdi.
+
+* Aperto
+
+1. *Una riga mentre lavora.* Oggi non si prende. Altri la mettono in coda per la fine del turno.
+2. *Gli aiutanti nel terminale.* Claude Code ha =SubagentStart= e =SubagentStop=; qui non si
+   ascoltano ancora.
+3. *Un numero di versione* in una fonte scritta su disco, prima che qualcuno ne salvi una.
+4. *Codex.* Ha i nomi di Claude Code: è da provare.

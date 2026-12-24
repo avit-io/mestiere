@@ -1,0 +1,84 @@
+#+title: Le novità e le mosse
+#+subtitle: Che cosa succede, che cosa c'è da fare, che cosa si racconta
+#+nav: Le parole
+
+* Le novità
+
+| Novità               | Che cosa è successo                                    |
+|----------------------+--------------------------------------------------------|
+| =(begin)=            | comincia un avvio                                      |
+| =(say text)=         | gli parli                                              |
+| =(answer id yes)=    | rispondi a ciò che chiede: =t=, =nil=, o =always=      |
+| =(stop)=             | fermi il turno                                         |
+| =(mode id)=          | gli scegli una modalità                                |
+| =(came run what)=    | dall'agente è arrivato =what=                          |
+| =(failed run why)=   | ciò che c'era da fare non si è potuto fare             |
+| =(ended run)=        | il processo non c'è più                                |
+
+Le prime cinque sono tue, le altre tre del mondo. =run= è l'avvio a cui
+appartengono: lo dà la mossa =send=, e chi guarda lo riporta com'è.
+
+* Le mosse
+
+| Mossa              | Che cosa c'è da fare                              |
+|--------------------+---------------------------------------------------|
+| =(tell event)=     | far sapere un evento a chi guarda                 |
+| =(send run what)=  | dare =what= all'agente                            |
+| =(drop)=           | lasciare ciò che si stava aspettando              |
+
+Una novità che la fonte non può prendere non cambia niente, e non dà mosse:
+rispondere a chi non chiede, scrivere a chi lavora, fermare chi è fermo. Così
+chi guarda può dirlo: se le mosse sono =nil=, il gesto non è passato.
+
+* Che cosa viene e che cosa va
+
+Solo =what= cambia da una fonte all'altra.
+
+| Fonte            | Viene                                         | Va                                     |
+|------------------+-----------------------------------------------+----------------------------------------|
+| =mestiere-acp=   | un messaggio, letto da JSON                   | un messaggio, da scrivere in JSON      |
+| =mestiere-hooks= | =(hook JSON)=; =(key)=, il tasto con cui rispondi | =(type TEXT)=, da battere nel terminale |
+| =mestiere-loop=  | =(heard EVENTS CALLS MESSAGE)=, dal modello   | =(call MESSAGES)=, al modello          |
+|                  | =(asks ID QUESTION LEAVE)=, da uno strumento  | =(do CALL ALWAYS)=, uno strumento      |
+|                  | =(gave OK TEXT)=, ciò che ha dato             | =(pass ID YES)=, la risposta a chi chiede |
+
+*Nel terminale* un permesso lo chiede e lo riceve l'agente. Quando rispondi, lui
+non lo racconta: lo racconta il tasto che premi, se chi guarda lo sente.
+
+* Che cosa può fare
+
+Non ogni fonte prende ogni gesto. =mestiere-can= dice quali, e =mestiere-tells=
+quali eventi può raccontare: chi guarda non deve indovinare, né chiedersi quale
+agente sia.
+
+| Fonte            | =say= | =answer= | =stop= | =mode= |
+|------------------+-------+----------+--------+--------|
+| =mestiere-acp=   | sì    | sì       | sì     | sì     |
+| =mestiere-hooks= | sì    | no       | no     | no     |
+| =mestiere-loop=  | sì    | sì       | sì     | no     |
+
+* Gli eventi
+
+| Evento                  | Che cosa è successo                |
+|-------------------------+------------------------------------|
+| =(ready id modes)=      | l'avvio è andato: si può parlargli |
+| =(said text)=           | gli hai parlato: comincia un turno |
+| =(reply text)=          | un pezzo della sua risposta        |
+| =(use tool input)=      | usa uno strumento                  |
+| =(result ok text)=      | che cosa ha dato lo strumento      |
+| =(change file patch)=   | un file è cambiato                 |
+| =(ask id tool request)= | vuole un permesso                  |
+| =(answered id yes)=     | gli hai risposto                   |
+| =(done ok)=             | il turno è finito                  |
+| =(end)=                 | il processo non c'è più            |
+| =(mode id)=             | è in questa modalità               |
+| =(plan entries)=        | che cosa intende fare              |
+| =(helper id what)=      | ha mandato un aiutante             |
+| =(aside id event)=      | è successo all'aiutante            |
+| =(helped id ok text)=   | l'aiutante è tornato               |
+| =(goal text)=           | gli hai dato un obiettivo          |
+| =(reached text)=        | dice che è raggiunto               |
+| =(note text)=           | c'è qualcosa da dirti              |
+
+Da questi viene come sta, con =mestiere-state-after=: fermo, lavora, aspetta,
+uscito. È la stessa funzione per ogni garzone.
