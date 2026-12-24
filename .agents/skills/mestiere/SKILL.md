@@ -25,8 +25,10 @@ What can happen, the moves and the events: https://avit-io.github.io/mestiere/02
    - `(tell EVENT)`: the state is `(mestiere-state-after HOW EVENT)`. Do not work it out yourself.
    - `(send RUN WHAT)`: give WHAT to the agent. What comes back is `(came RUN WHAT)`, with that RUN:
      keep it with the process or the request, and do not read the run of the source when it comes.
+     Do not look into WHAT. Of an agent that speaks ACP it is a line of text, both ways: a newline
+     goes after it, and nothing of ACP or of JSON is of who holds the source.
    - `(drop)`: leave what you were waiting for, a call or a command, and kill it.
-3. What fails in the world is news: `(failed RUN WHY)`. A process that ends is `(ended RUN)`. If you
+3. What fails in the world is news: `(failed RUN WHY)`. A process that ends is `(ended RUN WHY)`. If you
    swallow an error the garzone works for ever.
 4. No moves means that the gesture was not taken: say so to the person. What a source takes is
    `mestiere-can`; do not ask which agent it is.

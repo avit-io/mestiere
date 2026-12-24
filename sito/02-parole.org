@@ -13,7 +13,7 @@
 | =(mode id)=          | gli scegli una modalità                                |
 | =(came run what)=    | dall'agente è arrivato =what=                          |
 | =(failed run why)=   | ciò che c'era da fare non si è potuto fare             |
-| =(ended run)=        | il processo non c'è più                                |
+| =(ended run why)=    | il processo non c'è più, e perché, se si sa            |
 
 Le prime cinque sono tue, le altre tre del mondo. =run= è l'avvio a cui
 appartengono: lo dà la mossa =send=, e chi guarda lo riporta com'è.
@@ -36,7 +36,7 @@ Solo =what= cambia da una fonte all'altra.
 
 | Fonte            | Viene                                         | Va                                     |
 |------------------+-----------------------------------------------+----------------------------------------|
-| =mestiere-acp=   | un messaggio, letto da JSON                   | un messaggio, da scrivere in JSON      |
+| =mestiere-acp=   | una riga                                      | una riga                               |
 | =mestiere-hooks= | =(hook JSON)=; =(key)=, il tasto con cui rispondi | =(type TEXT)=, da battere nel terminale |
 | =mestiere-loop=  | =(heard EVENTS CALLS MESSAGE)=, dal modello   | =(call MESSAGES)=, al modello          |
 |                  | =(asks ID QUESTION LEAVE)=, da uno strumento  | =(do CALL ALWAYS)=, uno strumento      |

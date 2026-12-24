@@ -1,13 +1,14 @@
 ;;; mestiere-acp.el --- The Agent Client Protocol, read into events  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; An agent that speaks ACP is given messages of JSON-RPC and gives others.  What it says is read
-;; into events by `mestiere-acp-read'.
+;; An agent that speaks ACP, the Agent Client Protocol, is a program that takes a line and gives
+;; lines.  That they are messages of JSON-RPC, which one answers which, and what is in them, is
+;; known here and nowhere else: what comes is a line, and what it sends is a line, a text.
 ;;
 ;; The source is (acp RUN SETUP CONVERSATION PHASE NEXT SENT ASKED).  SETUP is what the session is
-;; asked with, an alist of cwd and mcpServers.  CONVERSATION is what the agent calls it, or nil.
-;; PHASE is `out', `beginning' or `ready'.  SENT are the requests with no answer, (ID . WHAT), and
-;; ASKED those of the agent, (ID . OPTIONS).  What comes and what it sends are messages, alists.
+;; asked with, an alist: who asks, the folder and the servers of tools.  CONVERSATION is what the
+;; agent calls it, or nil.  PHASE is `out', `beginning' or `ready'.  SENT are the requests with no
+;; answer, (ID . WHAT), and ASKED those of the agent, (ID . OPTIONS).
 
 ;;; Code:
 
@@ -186,10 +187,40 @@ none, and so is what is not well formed.  What a helper does is aside."
 
 ;;;; The source
 
-(defun mestiere-acp (setup &optional conversation)
-  "An agent that speaks ACP and has not begun, asked for a session with SETUP.
-With CONVERSATION it takes that one up again."
-  (list 'acp 0 setup conversation 'out 0 nil nil))
+(defun mestiere-acp (folder &optional servers conversation client)
+  "An agent that speaks ACP and has not begun, and is to work in FOLDER.
+SERVERS are the servers of tools it is given, of MCP: a vector, as session/new
+wants them.  With CONVERSATION, what the agent called it, it takes that one up
+again.  CLIENT is who speaks to it, (NAME VERSION)."
+  (list 'acp 0
+        `((clientInfo . ,(pcase client
+                           (`(,name ,version) `((name . ,name) (version . ,version)))
+                           (_ '((name . "mestiere") (version . "0.1.0")))))
+          (cwd . ,(directory-file-name (expand-file-name folder)))
+          (mcpServers . ,(or servers [])))
+        conversation 'out 0 nil nil))
+
+(defun mestiere-acp-with (source servers)
+  "SOURCE, given SERVERS of tools from its next run on."
+  (pcase-let ((`(acp ,run ,setup . ,rest) source))
+    (append (list 'acp run (append (seq-remove (lambda (one) (eq (car one) 'mcpServers)) setup)
+                                   (list (cons 'mcpServers servers))))
+            rest)))
+
+(defun mestiere-acp--line (message)
+  "MESSAGE as a line: every one says which JSON-RPC it is."
+  (json-serialize `((jsonrpc . "2.0") . ,message)))
+
+(defun mestiere-acp--message (line)
+  "The message LINE is: an alist, or nil if it is none."
+  (pcase (sinopia-try (lambda () (json-parse-string line :object-type 'alist
+                                                    :null-object nil :false-object nil)))
+    (`(ok ,(and message (pred consp))) message)))
+
+(defun mestiere-acp--object (value)
+  "VALUE, read from JSON, if it is an object; and nil if it is anything else.
+An object is an alist, and a list of JSON is a vector."
+  (and (consp value) value))
 
 (cl-defmethod mestiere-tells ((_source (head acp)))
   "What ACP can say; an agent may say less."
@@ -208,11 +239,12 @@ With CONVERSATION it takes that one up again."
 WHAT is what its answer is for."
   (pcase-let ((`(acp ,run ,setup ,conversation ,phase ,next ,sent ,asked) source))
     (list (list 'acp run setup conversation phase (1+ next) (cons (cons next what) sent) asked)
-          (mestiere-move-send run `((jsonrpc . "2.0") (id . ,next) (method . ,method) (params . ,params))))))
+          (mestiere-move-send run (mestiere-acp--line `((method . ,method) (id . ,next)
+                                                        (params . ,params)))))))
 
 (defun mestiere-acp--respond (run id outcome)
   "The move that answers the request ID of the agent with OUTCOME."
-  (mestiere-move-send run `((jsonrpc . "2.0") (id . ,id) (result (outcome . ,outcome)))))
+  (mestiere-move-send run (mestiere-acp--line `((id . ,id) (result (outcome . ,outcome))))))
 
 (defun mestiere-acp--option (options yes)
   "The id of the option of OPTIONS that says YES, `always' or no; nil if none."
@@ -243,38 +275,86 @@ WHAT is what its answer is for."
                (source (list 'acp run setup conversation phase next sent asked)))
     (pcase what
       ('nil (list source))
+      ;; It may have taken the mode all the same, and said so.
+      ((and `(mode ,_ ,took) (guard (and error took)))
+       (list source (mestiere-move-tell (mestiere-told-mode took))
+             (mestiere-move-tell (mestiere-told-note (mestiere-acp--text (alist-get 'message error))))))
       ((guard error)
        (pcase-let ((note (mestiere-move-tell (mestiere-told-note (mestiere-acp--text (alist-get 'message error)))))
                    (`(,source . ,moves) (if (eq what 'prompt) (mestiere-acp--over source nil) (list source))))
          (cons source (cons note moves))))
       ('initialize
-       (if conversation
-           (mestiere-acp--request source 'session "session/load" `((sessionId . ,conversation) ,@setup))
-         (mestiere-acp--request source 'session "session/new" setup)))
+       (let ((given (list (assq 'cwd setup) (assq 'mcpServers setup))))
+         (if conversation
+             (mestiere-acp--request source 'session "session/load"
+                                    `((sessionId . ,conversation) ,@given))
+           (mestiere-acp--request source 'session "session/new" given))))
       ('session
        (let* ((id (or conversation (alist-get 'sessionId result)))
-              (modes (alist-get 'modes result))
+              (more (alist-get 'availableModes (mestiere-acp--object (alist-get 'modes result))))
+              (modes (mestiere-acp--object (alist-get 'modes result)))
               (mode (alist-get 'currentModeId modes)))
          (cons (list 'acp run setup id 'ready next sent asked)
                (append (and (stringp mode) (list (mestiere-move-tell (mestiere-told-mode mode))))
                        (list (mestiere-move-tell
-                              (mestiere-told-ready id (append (alist-get 'availableModes modes) nil))))))))
+                              (mestiere-told-ready id (and (vectorp more) (append more nil)))))))))
       ('prompt
        ;; A turn you stopped has not failed: it has ended as you wanted.
        (mestiere-acp--over source (and (member (alist-get 'stopReason result) '("end_turn" "cancelled")) t)))
       ;; An agent may take another mode than the one asked: it says so before it answers.
-      (`(mode ,mode nil) (list source (mestiere-move-tell (mestiere-told-mode mode))))
-      (`(mode ,mode ,(pred (equal mode))) (list source))
+      ((or `(mode ,mode nil) `(mode ,mode ,(pred (equal mode))))
+       (list source (mestiere-move-tell (mestiere-told-mode mode))))
       (`(mode ,mode ,took)
        (list source (mestiere-move-tell (mestiere-told-note (format "the agent took %s, not %s" took mode))))))))
 
-(defun mestiere-acp--took (sent events)
-  "SENT after EVENTS: a mode that was asked knows which one the agent said it took."
-  (pcase (assq 'mode events)
-    (`(mode ,took) (seq-map (lambda (one)
-                              (pcase one (`(,id mode ,mode ,_) (list id 'mode mode took)) (_ one)))
-                            sent))
-    (_ sent)))
+(defun mestiere-acp--took (sent took)
+  "SENT when the agent says it took the mode TOOK: a mode that was asked knows it."
+  (seq-map (pcase-lambda ((and one `(,id . ,what)))
+             (pcase what (`(mode ,mode ,_) (list id 'mode mode took)) (_ one)))
+           sent))
+
+(defun mestiere-acp--asks-mode-p (sent mode)
+  "Whether among SENT one asks for MODE."
+  (seq-some (pcase-lambda (`(,_ . ,what)) (pcase what (`(mode ,(pred (equal mode)) ,_) t))) sent))
+
+(defun mestiere-acp--came (source message)
+  "SOURCE after MESSAGE of the agent, an alist, or nil if what came is none."
+  (pcase-let* ((`(acp ,run ,setup ,conversation ,phase ,next ,sent ,asked) source)
+               (id (alist-get 'id message))
+               (method (alist-get 'method message)))
+    (cond
+     ((not message) (list source))
+     ((not method)
+      (mestiere-acp--answered source id (mestiere-acp--object (alist-get 'result message))
+                              ;; An error that is not well formed is an error all the same.
+                              (pcase (alist-get 'error message)
+                                ('nil nil)
+                                (error (or (mestiere-acp--object error) '((message . "It failed")))))))
+     ((equal method "session/request_permission")
+      (let ((events (mestiere-acp-read message)))
+        (if (or (not id) (not events) (assoc id asked))
+            (list source)
+          (cons (list 'acp run setup conversation phase next sent
+                      (append asked (list (cons id (mestiere-acp--options message)))))
+                (seq-map #'mestiere-move-tell events)))))
+     (id (list source (mestiere-move-send
+                       run (mestiere-acp--line
+                            `((id . ,id) (error (code . -32601) (message . "Not known here")))))))
+     ;; Before it is ready it tells the old turns again: they are known.
+     ((not (eq phase 'ready)) (list source))
+     (t
+      (pcase (mestiere-acp-read message)
+        ;; The mode one asked for is told when the agent answers, and not before.
+        (`((mode ,mode))
+         (cons (list 'acp run setup conversation phase next (mestiere-acp--took sent mode) asked)
+               (and (not (mestiere-acp--asks-mode-p sent mode))
+                    (list (mestiere-move-tell (mestiere-told-mode mode))))))
+        (events (cons source (seq-map #'mestiere-move-tell events))))))))
+
+(defun mestiere-acp--options (message)
+  "The options of MESSAGE, a request for leave: a list of alists."
+  (let ((options (alist-get 'options (mestiere-acp--object (alist-get 'params message)))))
+    (and (vectorp options) (seq-filter #'mestiere-acp--object options))))
 
 (cl-defmethod mestiere-after ((source (head acp)) news)
   "The agent that speaks ACP, SOURCE, after NEWS."
@@ -290,8 +370,8 @@ WHAT is what its answer is for."
                     (mestiere-acp--request
                      (list 'acp (1+ run) setup conversation 'beginning 0 nil nil)
                      'initialize "initialize"
-                     '((protocolVersion . 1) (clientCapabilities)
-                       (clientInfo (name . "mestiere") (version . "0.1.0"))))))
+                     `(,(assq 'clientInfo setup) (protocolVersion . 1)
+                       (clientCapabilities (fs (readTextFile . :false) (writeTextFile . :false)))))))
          ;; A run that begins ends the one there was, and what it asked.
          (cons source (append (and (not (eq phase 'out))
                                    (list (mestiere-move-drop) (mestiere-move-tell (mestiere-told-end))))
@@ -313,32 +393,15 @@ WHAT is what its answer is for."
                  (mestiere-move-tell (mestiere-told-answered id yes))))))
       ((and '(stop) (guard (or turn asked)))
        (cons (list 'acp run setup conversation phase next sent nil)
-             (append (list (mestiere-move-send run `((jsonrpc . "2.0") (method . "session/cancel")
-                                                     (params (sessionId . ,conversation)))))
+             (append (list (mestiere-move-send
+                            run (mestiere-acp--line `((method . "session/cancel")
+                                                      (params (sessionId . ,conversation))))))
                      (mestiere-acp--unasked run asked)
                      (list (mestiere-move-tell (mestiere-told-note "you stopped the turn"))))))
       ((and `(mode ,id) (guard ready))
        (mestiere-acp--request source (list 'mode id nil) "session/set_mode"
                               `((sessionId . ,conversation) (modeId . ,id))))
-      (`(came ,(pred (equal run)) ,message)
-       (let ((id (alist-get 'id message)) (method (alist-get 'method message)))
-         (cond
-          ((not method)
-           (mestiere-acp--answered source id (alist-get 'result message) (alist-get 'error message)))
-          ((equal method "session/request_permission")
-           (if (assoc id asked) (list source)
-             (cons (list 'acp run setup conversation phase next sent
-                         (append asked (list (cons id (append (alist-get 'options (alist-get 'params message))
-                                                              nil)))))
-                   (seq-map #'mestiere-move-tell (mestiere-acp-read message)))))
-          (id (list source (mestiere-move-send run `((jsonrpc . "2.0") (id . ,id)
-                                                     (error (code . -32601) (message . "Not known here"))))))
-          ;; Before it is ready it tells the old turns again: they are known.
-          (ready
-           (let ((events (mestiere-acp-read message)))
-             (cons (list 'acp run setup conversation phase next (mestiere-acp--took sent events) asked)
-                   (seq-map #'mestiere-move-tell events))))
-          (t (list source)))))
+      (`(came ,(pred (equal run)) ,line) (mestiere-acp--came source (mestiere-acp--message line)))
       ((and `(failed ,(pred (equal run)) ,why))
        (pcase-let ((`(,source . ,moves)
                     (if (not turn) (list source)
@@ -348,10 +411,14 @@ WHAT is what its answer is for."
                                                 asked)
                                           nil))))
          (cons source (cons (mestiere-move-tell (mestiere-told-note why)) moves))))
-      (`(ended ,(pred (equal run)))
+      (`(ended ,(pred (equal run)) ,why)
        ;; What was asked of it and has no answer has failed.
        (cons (list 'acp run setup conversation 'out next nil nil)
-             (append (and sent (list (mestiere-move-tell (mestiere-told-note "Agent process ended"))))
+             (append (and sent
+                          (list (mestiere-move-tell
+                                 (mestiere-told-note
+                                  (concat "Agent process ended before completing request"
+                                          (and why (concat ": " why)))))))
                      (list (mestiere-move-tell (mestiere-told-end))))))
       (_ (list source)))))
 

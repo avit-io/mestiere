@@ -25,7 +25,7 @@
   (mode id)                  ; you choose a mode
   (came run what)            ; WHAT came from the agent, for what was sent in RUN
   (failed run why)           ; what was to be done in RUN could not be
-  (ended run))               ; the process of RUN is no more
+  (ended run why))           ; the process of RUN is no more; WHY, a text, or nil if it is not known
 
 (sinopia-defdata mestiere-move
   (tell event)               ; an event, a `mestiere-told'

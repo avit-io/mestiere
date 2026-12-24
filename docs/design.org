@@ -40,7 +40,7 @@ mestiere-can   : Source → List gesto      ; say, answer, stop, mode
 mestiere-asked : Source → List id         ; che cosa chiede, senza risposta
 
 News = (begin) | (say text) | (answer id yes) | (stop) | (mode id)
-     | (came run what) | (failed run why) | (ended run)
+     | (came run what) | (failed run why) | (ended run why)
 Move = (tell event) | (send run what) | (drop)
 #+end_example
 
@@ -49,7 +49,7 @@ va. Chi guarda lo porta e non lo apre.
 
 | Fonte            | Che cosa viene                                | Che cosa va                       | Gesti                       |
 |------------------+-----------------------------------------------+-----------------------------------+-----------------------------|
-| =mestiere-acp=   | un messaggio JSON-RPC                         | un messaggio JSON-RPC             | tutti                       |
+| =mestiere-acp=   | una riga                                      | una riga                          | tutti                       |
 | =mestiere-hooks= | =(hook JSON)=, =(key)=: il tasto con cui rispondi | =(type TEXT)=, al terminale   | =say=                       |
 | =mestiere-loop=  | =(heard …)=, =(asks …)=, =(gave …)=           | =(call …)=, =(do …)=, =(pass …)=  | =say=, =answer=, =stop=     |
 
@@ -290,6 +290,12 @@ metà si può salvare.
 
 - /Dagli altri/: OpenAI Agents SDK salva un turno in attesa di un permesso; Google ADK cede un
   evento e aspetta che sia trattato. È la stessa idea, con un valore al posto di un generatore.
+
+** Di ACP si vedono solo righe (2026-12-24)
+
+Chi guarda porta righe di testo, da un processo e verso un processo. Una prima stesura gli dava i
+messaggi, da leggere e scrivere in JSON: era ancora sapere di ACP, e ognuno avrebbe scelto da sé
+come leggere =null=. Una riga che non è un messaggio la scarta la fonte.
 
 ** ACP senza una libreria (2026-12-24)
 

@@ -54,7 +54,7 @@ TURN is `out', `idle' or `works'; ASKED, the ids with no answer."
              (mestiere-move-send run (concat (if yes "si " "no ") id))
              (mestiere-move-tell (mestiere-told-answered id yes))))
       (`(came ,(pred (equal run)) ,line) (piccione-hears source line))
-      (`(ended ,(pred (equal run)))
+      (`(ended ,(pred (equal run)) ,_)
        (list (list 'piccione run 'out nil) (mestiere-move-tell (mestiere-told-end))))
       (_ (list source)))))
 
