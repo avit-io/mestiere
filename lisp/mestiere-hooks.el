@@ -19,13 +19,15 @@
 (require 'mestiere-events)
 (require 'mestiere-source)
 
-;; What a garzone tells.  Start and end are of the session; prompt is a message of yours, TEXT,
+;; What a garzone tells.  Start and end are of the session; compact is that it made a summary of
+;; the conversation to go on with, by itself or because you asked; prompt is a message of yours, TEXT,
 ;; or a turn it begins by itself; tool is a tool that has finished, well or badly, and INPUT is
 ;; what it was given, an object as an alist; permission is that it needs leave to use TOOL with
 ;; INPUT; notice is a notification of KIND; stop is the end of a turn, and TEXT what it answered.
 ;; What an agent does not say is the empty string, or nil for INPUT.
 (sinopia-defdata mestiere-hook
   (start)
+  (compact)
   (prompt text)
   (tool tool input)
   (permission tool input)
@@ -61,7 +63,10 @@
          (said (lambda (key) (let ((value (alist-get key object))) (if (stringp value) value ""))))
          (input (let ((value (alist-get 'tool_input object))) (and (listp value) value))))
     (pcase-exhaustive (cdr (assoc (funcall text 'hook_event_name) mestiere-hook-names))
-      ('start (mestiere-hook-start))
+      ;; The hook of a session that begins is run after a summary too, in the middle of a turn.
+      ('start (if (equal (funcall said 'source) "compact")
+                  (mestiere-hook-compact)
+                (mestiere-hook-start)))
       ('prompt (mestiere-hook-prompt (funcall said 'prompt)))
       ('tool (mestiere-hook-tool (funcall said 'tool_name) input))
       ('permission (mestiere-hook-permission (funcall text 'tool_name) input))
@@ -76,6 +81,7 @@
      (pcase-exhaustive event
        (`(,(and kind (or 'tool 'permission)) ,tool ,input)
         `((hook_event_name . ,(funcall named kind)) (tool_name . ,tool) (tool_input . ,input)))
+       ('(compact) `((hook_event_name . ,(funcall named 'start)) (source . "compact")))
        (`(prompt ,text) `((hook_event_name . ,(funcall named 'prompt)) (prompt . ,text)))
        (`(stop ,text)
         `((hook_event_name . ,(funcall named 'stop)) (last_assistant_message . ,text)))
@@ -89,7 +95,8 @@
    :parse #'mestiere-hook--parse
    :render #'mestiere-hook--render
    :gen (sinopia-gen-one-of
-         (list (sinopia-gen-element (list (mestiere-hook-start) (mestiere-hook-end)))
+         (list (sinopia-gen-element (list (mestiere-hook-start) (mestiere-hook-compact)
+                                          (mestiere-hook-end)))
                (sinopia-gen-map #'mestiere-hook-prompt (sinopia-gen-string "ab \nè"))
                (sinopia-gen-map #'mestiere-hook-stop (sinopia-gen-string "ab \nè"))
                (sinopia-gen-map
@@ -114,10 +121,12 @@ An agent in its terminal does not say when you answer.  The key you answer with
 does, the (key) that comes, and whatever comes after a request closes
 it.  But a notification does not: if it asks, it is one more
 request, and the first that was asked is the one that is said; if it does not,
-it is nothing.  A request has what the tool is given where ACP has it."
+it is nothing.  Nor is a summary: who worked works, and who was idle is idle.
+A request has what the tool is given where ACP has it."
   (let ((closed (mestiere-told-answered 'hook t)))
     (pcase-exhaustive event
       (`(start) (list (mestiere-told-ready nil nil)))
+      (`(compact) nil)
       (`(prompt ,text) (list closed (mestiere-told-said text)))
       (`(tool ,tool ,input)
        (append (list closed)
