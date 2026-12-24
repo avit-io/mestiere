@@ -248,6 +248,7 @@ decide il piano: ciò che cambia il mondo lo dice Sinopia, e si chiede prima.
 |--------------------------------------+------------------------------------------------------------------------------------------------------|
 | =permission-reading-asks-nothing=    | un piano che non cambia il mondo non chiede                                                          |
 | =permission-no-change-without-a-yes= | ogni scrittura e ogni comando viene dopo un sì                                                       |
+| =permission-a-no-ends-the-plan=      | dopo un no il modello sa del no, e del piano non si fa e non si dice altro                           |
 | =permission-goes-by-the-kind=        | chiede per ogni effetto che cambia il mondo, anche uno che Sinopia ancora non ha, e per nessun altro |
 | =permission-always-is-no-wider=      | dopo un «sempre» passa solo ciò che quel sempre dice                                                 |
 | =space-is-the-boundary=              | nessun percorso fuori dalla cartella diventa un piano                                                |
@@ -301,6 +302,13 @@ come leggere =null=. Una riga che non è un messaggio la scarta la fonte.
 
 Una fonte deve sapere quale richiesta ha avuto risposta: è metà di ciò che fa un client di
 JSON-RPC, e l'altra metà è una riga per messaggio. In cambio il protocollo lo seguiamo noi.
+
+** Un no chiude il piano (2026-12-24)
+
+Dopo un no il resto del piano andava avanti, e il modello leggeva «The user said no to: write a»
+e subito dopo «Written a.». Il file non c'era, ma poteva crederlo. Ciò che viene dopo un
+cambiamento è scritto per quando è fatto: se non lo è, non si fa e non si dice, e lo strumento
+risulta fallito. Uno strumento che chiede due cose, al primo no non chiede la seconda.
 
 ** Il «sempre» dice di che cosa (2026-12-24)
 

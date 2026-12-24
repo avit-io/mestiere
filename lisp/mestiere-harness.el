@@ -320,8 +320,9 @@ and of a change that is neither, only that change.  QUESTION is as
   "PLAN, with a question to the user before each change it makes.
 What a change is Sinopia says, with `sinopia-effect-kind': so none is let
 through because a list here forgot it, and what is not an effect is refused.  A
-change is done after a yes; after a no it is not, and the model is told.  ALWAYS
-is what the user said always to, as `mestiere-harness-always-of' gives it: that
+change is done after a yes; after a no it is not, the model is told, and the
+plan ends there: what follows was written for a change that was made.  ALWAYS is
+what the user said always to, as `mestiere-harness-always-of' gives it: that
 is done without asking, and so is what the user says always to on the way."
   ;; shortcut: what is said always to inside what a reading goes on with is not known to what
   ;; follows that reading: it is asked again, never less; when a tool needs it.
@@ -345,8 +346,8 @@ is done without asking, and so is what the user says always to on the way."
                       (pcase answer
                         (`(ok "y") (funcall done always))
                         (`(ok "a") (funcall done (cons key always)))
-                        (_ (cons (sinopia-effect-out (format "The user said no to: %s\n" question))
-                                 (mestiere-harness-guard rest always))))))))))))))
+                        (_ (list (sinopia-effect-out (format "The user said no to: %s\n" question))
+                                 (sinopia-effect-exit 1))))))))))))))
 
 (defun mestiere-harness-system (harness folder agents)
   "What the model is told first: the prompt of HARNESS, FOLDER, and AGENTS.

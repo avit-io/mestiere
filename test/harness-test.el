@@ -135,6 +135,15 @@
                                 :person '("y")))
                          (list "Written a." (format "write %s\n" (funcall file "a")) 0
                                (list (cons (funcall file "a") "uno")))))
+          ;; After a no the model is not told that it was written, and it failed.
+          (should (equal (sinopia-effect-denote
+                          (mestiere-harness-guard
+                           (funcall plan "write_file" "{\"path\":\"a\",\"content\":\"uno\"}") nil)
+                          (list :commands (list (cons (list "test" "-d" (file-name-directory (funcall file "a")))
+                                                      '(ok "")))
+                                :person '("n")))
+                         (list (format "The user said no to: write %s\n" (funcall file "a"))
+                               (format "write %s\n" (funcall file "a")) 1 nil)))
           ;; A folder that is not there is made, and that is asked too.
           (should (equal (nth 1 (sinopia-effect-denote
                                  (mestiere-harness-guard

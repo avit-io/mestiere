@@ -100,10 +100,12 @@ What a reading, a command or a question goes on with is a recipe too."
 
 (defun leave-test--steps (plan answers)
   "What PLAN does, in order, when a person gives ANSWERS and then is not there.
-Each step is an effect without what it goes on with; a question has its answer."
+Each step is an effect without what it goes on with; a question has its answer.
+An exit is the last step."
   (named-let next ((plan plan) (answers answers) (done nil))
     (pcase plan
       ('nil (reverse done))
+      (`((exit ,code) . ,_) (reverse (cons (list 'exit code) done)))
       (`((prompt ,question ,k) . ,rest)
        (next (append (funcall k (if answers (sinopia-ok (car answers)) (sinopia-err 'no-person))) rest)
              (cdr answers) (cons (list 'prompt question (car answers)) done)))
@@ -178,6 +180,24 @@ the plan does what it did."
                                            guarded (make-list 1000 "y")))
                               (leave-test--steps plan nil)))))))
 
+(sinopia-law-ert
+ (sinopia-law 'permission-a-no-ends-the-plan
+              "After a no the model is told that no, and nothing else of the plan is done or said.
+What comes after a change was written for when it is made: that a file was
+written, if it was not, is false.  A question nobody answers is a no."
+              (list (leave-test--gen-recipe t) (leave-test--gen-answers))
+              (lambda (recipe answers)
+                (let ((after (seq-drop-while
+                              (lambda (step)
+                                (not (and (eq (car step) 'prompt)
+                                          (not (member (nth 2 step) '("y" "a"))))))
+                              (leave-test--steps
+                               (mestiere-harness-guard (leave-test--plan recipe) nil) answers))))
+                  (or (null after)
+                      (equal (cdr after)
+                             (list (list 'out (concat "The user said no to: " (nth 1 (car after))))
+                                   '(exit 1))))))))
+
 ;; Effects that Sinopia has not, one for each thing an effect can do.  They are added to its sum
 ;; and to its kinds, as it would add them, and Ponteggio is told nothing.
 (defconst leave-test--added
@@ -217,7 +237,8 @@ An always, said to a change nobody knows, is for that one."
                           (asked (lambda (words does)
                                    (cons (list 'prompt (concat words "\n") answer)
                                          (if yes does
-                                           (list (list 'out (format "The user said no to: %s\n" words)))))))
+                                           (list (list 'out (format "The user said no to: %s\n" words))
+                                                 '(exit 1))))))
                           (follows (and k (funcall asked "erase /w/b" after)))
                           (steps (leave-test--steps
                                   (mestiere-harness-guard
