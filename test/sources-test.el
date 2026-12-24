@@ -192,7 +192,7 @@ It is a message where a value, one or another, is of another kind; or no message
                  "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"tool_call\",\"rawInput\":@}}}"
                  "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"tool_call_update\",\"status\":\"completed\",\"content\":@}}}"
                  "{\"id\":9,\"method\":\"session/request_permission\",\"params\":@}"
-                 "{\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"toolCall\":@,\"options\":@}}"
+                 "{\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"toolCall\":{\"title\":\"x\"},\"options\":@}}"
                  "{\"id\":@,\"method\":\"session/request_permission\",\"params\":{\"toolCall\":{\"title\":\"x\"}}}"
                  "@" "" "{" "npm warn"]))
     (string-replace "@" kind (aref whole (% (/ n (length kinds)) (length whole))))))
