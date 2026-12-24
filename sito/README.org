@@ -1,0 +1,69 @@
+#+title: Mestiere
+#+subtitle: Il garzone development kit
+#+repository: https://github.com/avit-io/mestiere
+
+In bottega un garzone impara prima di tutto a stare al lavoro: dire che
+cosa sta facendo, chiedere quando serve, fermarsi quando glielo dicono.
+Quello è il mestiere, ed è lo stesso da qualunque maestro venga.
+
+Oggi i garzoni sono agenti che scrivono codice, e ognuno parla a modo
+suo: uno disegna in un terminale ed esegue degli hook, uno manda messaggi
+in ACP, uno è solo un modello a cui qualcuno deve dare gli strumenti.
+Mestiere sta in mezzo, e li fa sembrare uno solo.
+
+[[file:fonte.svg]]
+
+* Una fonte
+
+Un agente, visto da qui, è una *fonte*: un valore. Una sola funzione dice
+com'è dopo ciò che succede, e che cosa c'è da fare.
+
+#+begin_example
+mestiere-after : Source × News → (Source . List Move)
+#+end_example
+
+La fonte non fa niente da sé: niente processi, niente rete, niente
+buffer. Dice =send=, e a mandare è chi la usa. Per questo si prova senza
+un agente, si salva a metà di un turno, e serve tanto a Ponteggio quanto
+a uno script di quaranta righe.
+
+* Tre che ci sono già
+
+| Fonte            | Per chi                                                                |
+|------------------+------------------------------------------------------------------------|
+| =mestiere-acp=   | gli agenti che parlano l'Agent Client Protocol                         |
+| =mestiere-hooks= | gli agenti nel loro terminale, con hook come quelli di Claude Code     |
+| =mestiere-loop=  | un modello, con un harness: il giro è qui                              |
+
+* Le pagine
+
+#+begin_cards
+#+attr_html: :class card--apply
+#+begin_card
+*Guidare un agente*
+
+Un agente vero, un terminale, e chi fa le mosse. Si prova subito.
+
+[[file:01-guidare.org][Guidarne uno]]
+#+end_card
+
+#+attr_html: :class card--value
+#+begin_card
+*Le novità e le mosse*
+
+Che cosa può succedere, che cosa c'è da fare, che cosa racconta un garzone.
+
+[[file:02-parole.org][Le parole]]
+#+end_card
+
+#+attr_html: :class card--apply
+#+begin_card
+*Una fonte nuova*
+
+Quattro metodi, e le leggi sono già scritte.
+
+[[file:03-una-fonte.org][Scriverne una]]
+#+end_card
+#+end_cards
+
+Perché è fatto così, con le leggi e i limiti, lo dice il [[https://github.com/avit-io/mestiere/blob/main/docs/design.org][disegno]].

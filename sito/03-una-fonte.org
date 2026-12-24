@@ -1,0 +1,130 @@
+#+title: Una fonte nuova
+#+subtitle: Quattro metodi, e le leggi sono già scritte
+#+nav: Una fonte
+
+L'agente di questa pagina è un piccione viaggiatore: un programma che
+prende una riga e ne dà altre.
+
+| Gli dici          | Ti dice                                  |
+|-------------------+------------------------------------------|
+| =fai TESTO=       | =dice TESTO=                             |
+| =si ID=, =no ID=  | =chiede ID TESTO=                        |
+|                   | =fatto=                                  |
+
+* 1. Che cosa devi ricordare
+
+Una fonte è una lista: chi è, l'avvio in cui è, e poi ciò che ti serve. Qui a
+che punto è il turno, e che cosa ha chiesto.
+
+#+begin_src emacs-lisp
+(defun piccione ()
+  "The agent, before it begins: (piccione RUN TURN ASKED).
+TURN is `out', `idle' or `works'; ASKED, the ids with no answer."
+  (list 'piccione 0 'out nil))
+#+end_src
+
+Solo dati. Se ci metti una funzione o un processo, una fonte a metà di un turno
+non si può più salvare, e una legge te lo dice.
+
+* 2. Che cosa sa fare
+
+#+begin_src emacs-lisp
+(cl-defmethod mestiere-tells ((_source (head piccione)))
+  "What it can tell."
+  '(ready said reply ask answered done end))
+
+(cl-defmethod mestiere-can ((_source (head piccione)))
+  "What one can do to it: it cannot be stopped, and has no modes."
+  '(say answer))
+
+(cl-defmethod mestiere-asked ((source (head piccione)))
+  "The ids of what it asks."
+  (nth 3 source))
+#+end_src
+
+Non dichiarare ciò che non c'è: il piccione non si ferma, e =stop= non è fra i
+suoi gesti. Chi guarda lo legge da lì.
+
+* 3. Che cosa gli succede
+
+#+begin_src emacs-lisp
+(cl-defmethod mestiere-after ((source (head piccione)) news)
+  "SOURCE after NEWS."
+  (pcase-let ((`(piccione ,run ,turn ,asked) source))
+    (pcase news
+      (`(begin) (list (list 'piccione (1+ run) 'idle nil)
+                      (mestiere-move-tell (mestiere-told-ready nil nil))))
+      ((guard (eq turn 'out)) (list source))
+      ((and `(say ,text) (guard (and (eq turn 'idle) (not asked))))
+       (list (list 'piccione run 'works nil)
+             (mestiere-move-send run (concat "fai " text))
+             (mestiere-move-tell (mestiere-told-said text))))
+      ((and `(answer ,id ,yes) (guard (member id asked)))
+       (list (list 'piccione run turn (remove id asked))
+             (mestiere-move-send run (concat (if yes "si " "no ") id))
+             (mestiere-move-tell (mestiere-told-answered id yes))))
+      (`(came ,(pred (equal run)) ,line) (piccione-hears source line))
+      (`(ended ,(pred (equal run)))
+       (list (list 'piccione run 'out nil) (mestiere-move-tell (mestiere-told-end))))
+      (_ (list source)))))
+#+end_src
+
+Quattro cose si sbagliano facilmente, e ognuna è una legge:
+
+- =(came ,(pred (equal run)) …)=: ciò che viene da un avvio passato non conta;
+- =(eq turn 'out)=: chi è uscito non sente e non dice niente, finché non
+  ricomincia;
+- =(member id asked)=: non si risponde a una domanda che non c'è più;
+- =(not asked)=, dove gli parli: a chi aspetta un sì, una riga sembrerebbe il sì.
+
+* 4. Che cosa dice
+
+#+begin_src emacs-lisp
+(defun piccione-hears (source line)
+  "SOURCE after LINE of the program, and what is to be done."
+  (pcase-let ((`(piccione ,run ,turn ,asked) source))
+    (pcase (split-string line " ")
+      (`("dice" . ,words)
+       (list source (mestiere-move-tell (mestiere-told-reply (string-join words " ")))))
+      ((and `("chiede" ,id . ,words) (guard (not (member id asked))))
+       (list (list 'piccione run turn (append asked (list id)))
+             (mestiere-move-tell (mestiere-told-ask id (string-join words " ") nil))))
+      ('("fatto") (list (list 'piccione run 'idle nil) (mestiere-move-tell (mestiere-told-done t))))
+      (_ (list source)))))
+#+end_src
+
+Quando il turno finisce, =asked= si svuota: chi guarda, sentito =done=, sa che
+non aspetta più, e la fonte deve saperlo anche lei.
+
+* 5. Provarla
+
+Resta da dire che cosa può arrivare. Un numero, una riga: qualunque per qualche
+numero, e le più probabili per molti.
+
+#+begin_src emacs-lisp
+(require 'mestiere-contract)
+
+(mestiere-contract
+ "piccione" (piccione)
+ (lambda (_source n)
+   (pcase (% n 6)
+     (0 "dice ciao")
+     (1 "fatto")
+     (2 "boh")
+     (_ (format "chiede %s posso?" (mestiere-contract-id (% n 3)))))))
+#+end_src
+
+=mestiere-contract= ne fa dei test di ERT, uno per legge, e solo per le leggi che
+riguardano la tua fonte: chi non si ferma non ha quelle di chi si ferma. Gli
+avvii passati, i processi che finiscono, le risposte a chi non chiede li mette
+lui.
+
+- *Un rosso con =counterexample=* è un difetto: la lista è ciò che è successo.
+- *Un rosso con =speaks-of-too-few-cases=* non parla della fonte: ciò che hai
+  detto che può arrivare non porta quasi mai al caso che conta.
+- *Rompila apposta.* Togli =(not asked)=, e guarda che cada
+  =a-line-is-not-an-answer=. Una prova che non hai mai visto cadere non dice
+  niente.
+
+Che cosa le leggi non vedono lo dice il [[https://github.com/avit-io/mestiere/blob/main/docs/design.org][disegno]]. Poi provala con l'agente vero: una
+fonte può rispettarle tutte, e aver capito male che cosa vuol dire =fatto=.
