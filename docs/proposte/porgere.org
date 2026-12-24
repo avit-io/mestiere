@@ -1,0 +1,361 @@
+#+title: Proposta: porgere
+#+subtitle: Che cosa hanno in comune un garzone e un gobbo
+
+Bozza, da decidere. Non cambia niente di ciò che c'è: né il disegno, né le leggi, né il codice.
+
+* Il problema
+
+Mestiere descrive un mestiere solo, quello del garzone: gli dai un lavoro, lo fa, ti chiede i
+permessi. Un gobbo, che mentre scrivi ti sussurra la battuta dopo, non è un garzone: non gli
+parli, non lavora per conto suo, e se arriva tardi non serve più.
+
+Metterlo fra le fonti com'è vuol dire fargli dichiarare che non chiede mai niente, e allora metà
+delle leggi vale a vuoto. Ma non è vero che non chiede: una battuta sussurrata è una domanda,
+«la prendi?».
+
+* L'idea
+
+*Un mestiere è un modo di porgerti qualcosa mentre lavori a un'opera che resta tua.*
+
+Ciò che ti è porto è di due specie, e nessun'altra:
+
+| Specie     | Tocca   | Si chiude con     | Per esempio                                            |
+|------------+---------+-------------------+--------------------------------------------------------|
+| *proposta* | l'opera | un sì o un no     | il permesso di scrivere un file, la battuta del gobbo  |
+| *risposta* | solo te | l'averla guardata | ciò che dice il lettore, il resoconto di chi ha finito |
+
+In Ponteggio ci sono già tutte e due, con due regole diverse: =!= è una proposta che blocca chi
+la fa, =•= una risposta che non hai ancora guardato.
+
+* Le parole
+
+| Parola     | Che cos'è                                                        | Nei =claim= |
+|------------+------------------------------------------------------------------+-------------|
+| *opera*    | ciò a cui lavori: resta tua                                      |             |
+| *porgere*  | metterti davanti una cosa, che resta aperta finché non si chiude | =offer=     |
+| *banco*    | dove le cose sono porte: una fonte, e ciò che di suo hai davanti | =bench=     |
+| *proposta* | una cosa porta che, se dici sì, cambia l'opera                   | =proposal=  |
+| *risposta* | una cosa porta che non la cambia                                 |             |
+| *guardare* | vedere una cosa porta; chiude una risposta, non una proposta     | =look=      |
+| *silenzio* | passa il tempo, e non dici niente                                | =silence=   |
+| *scadere*  | chiudersi da sé, perché l'opera è andata avanti                  | =expires=   |
+| *bloccare* | non poter andare avanti senza di te                              | =blocks=    |
+
+Il banco non è la fonte. Che hai guardato una cosa la fonte non lo sa, e non le serve. Oggi le
+due metà del banco sono =mestiere-state-after=, qui, e il =•= di Ponteggio, là.
+
+* Un mestiere, voce per voce
+
+| Voce                                   | Garzone           | Gobbo               | Revisore         |
+|----------------------------------------+-------------------+---------------------+------------------|
+| *imbeccata*: che cosa lo fa cominciare | una tua parola    | la tua esitazione   | una modifica     |
+| *proposta*: che cosa porge             | un'azione         | una battuta         | un'obiezione     |
+| *silenzio*: se non rispondi            | è bloccato        | scade se vai avanti | resta lì         |
+| *mano*: chi esegue                     | lui               | il tuo editor       | tu, o un garzone |
+| *misura* del sì                        | una volta, sempre | una parola, tutta   | una per una      |
+
+Claude Code, Qwen Code e il modello con un harness non sono tre mestieri: sono tre fonti dello
+stesso. Cambiare agente è restare nel mestiere; cambiare una voce è cambiare mestiere.
+
+Le leggi qui sotto parlano del silenzio e, in parte, della misura. Dell'imbeccata e della mano
+non ne parla nessuna: descrivono un mestiere, e non lo vincolano.
+
+* Le leggi di sopra
+
+Valgono per ogni mestiere. Sono =claim= che Bottega controlla, ma =make laws= non li legge: finché
+la proposta non è approvata, non sono test di nessuno.
+
+#+begin_src capitolato
+(claim Bench Type)        ; un banco
+(claim Offer Type)        ; una cosa porta
+(claim News Type)         ; una cosa che può succedere
+(claim Move Type)         ; una cosa da fare
+
+(claim after    (→ Bench News Bench))
+(claim to-do    (→ Bench News (List Move)))
+(claim changes  (→ (List Move) Nat))      ; quante cambiano l'opera
+(claim open     (→ Bench Offer Bool))     ; è porta, e non si è chiusa
+(claim proposal (→ Offer Bool))           ; se no è una risposta
+
+(claim yes     (→ Offer News))
+(claim no      (→ Offer News))
+(claim look    (→ Offer News))
+(claim silence News)
+#+end_src
+
+** =what-is-offered-is-there=
+
+Ciò che ti è porto lo trovi sul banco, se non avevi già detto sì. Una cosa nuova manda via solo
+quelle che scadono.
+
+#+begin_src capitolato
+(claim comes   (→ Offer News))            ; ti è porta
+(claim expires (→ Offer Bool))
+(claim already (→ Bench Bool))            ; un sì dato prima vale ancora
+
+(claim it-is-open
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (already bench) false)
+       (≡ (open (after bench (comes offer)) offer) true))))
+
+(claim it-takes-no-place
+  (Π ((bench Bench) (offer Offer) (other Offer))
+    (→ (≡ (open bench other) true)
+       (≡ (expires other) false)
+       (≡ (open (after bench (comes offer)) other) true))))
+#+end_src
+
+** =only-a-yes-is-a-yes=
+
+L'opera non cambia senza un sì. Un no non è un sì, guardare non è un sì, il silenzio non è un sì.
+Un sì può essere dato prima, e valere ancora: è il «sempre».
+
+#+begin_src capitolato
+(claim a-yes (→ News Bool))
+
+(claim nothing-changes-without-one
+  (Π ((bench Bench) (news News))
+    (→ (≡ (already bench) false)
+       (≡ (a-yes news) false)
+       (≡ (changes (to-do bench news)) 0))))
+
+(claim one-given-before-was-given
+  (Π ((bench Bench) (news News))
+    (→ (≡ (already bench) false)
+       (≡ (a-yes news) false)
+       (≡ (already (after bench news)) false))))
+
+(claim a-no-is-not-one
+  (Π ((offer Offer)) (≡ (a-yes (no offer)) false)))
+
+(claim a-look-is-not-one
+  (Π ((offer Offer)) (≡ (a-yes (look offer)) false)))
+
+(claim silence-is-not-one
+  (≡ (a-yes silence) false))
+#+end_src
+
+** =a-yes-is-for-what-is-open=
+
+Un sì vale per una proposta aperta: cambia l'opera una volta, e la chiude. Un no la chiude. Le
+altre cose restano dove sono. A una cosa che non c'è più non si dice né sì né no, e un sì a una
+risposta non cambia niente.
+
+#+begin_src capitolato
+(claim it-changes-the-work-once
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (proposal offer) true)
+       (≡ (changes (to-do bench (yes offer))) 1))))
+
+(claim a-yes-closes-it
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (proposal offer) true)
+       (≡ (open (after bench (yes offer)) offer) false))))
+
+(claim a-no-closes-it
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (proposal offer) true)
+       (≡ (open (after bench (no offer)) offer) false))))
+
+(claim a-yes-leaves-the-others
+  (Π ((bench Bench) (offer Offer) (other Offer))
+    (→ (¬ (≡ offer other))
+       (≡ (open bench other) true)
+       (≡ (open (after bench (yes offer)) other) true))))
+
+(claim a-no-leaves-the-others
+  (Π ((bench Bench) (offer Offer) (other Offer))
+    (→ (¬ (≡ offer other))
+       (≡ (open bench other) true)
+       (≡ (open (after bench (no offer)) other) true))))
+
+(claim a-yes-to-a-reply-changes-nothing
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (proposal offer) false)
+       (≡ (changes (to-do bench (yes offer))) 0))))
+
+(claim a-yes-to-nothing-is-nothing
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) false)
+       (≡ (to-do bench (yes offer)) nil))))
+
+(claim a-no-to-nothing-is-nothing
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) false)
+       (≡ (to-do bench (no offer)) nil))))
+#+end_src
+
+** =a-look-closes-a-reply=
+
+Una risposta si chiude guardandola. Una proposta no: averla vista non è averle risposto.
+
+#+begin_src capitolato
+(claim a-reply-is-closed
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (proposal offer) false)
+       (≡ (open (after bench (look offer)) offer) false))))
+
+(claim a-look-leaves-the-others
+  (Π ((bench Bench) (offer Offer) (other Offer))
+    (→ (¬ (≡ offer other))
+       (≡ (open bench other) true)
+       (≡ (open (after bench (look offer)) other) true))))
+
+(claim a-proposal-is-not
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (proposal offer) true)
+       (≡ (open (after bench (look offer)) offer) true))))
+#+end_src
+
+** =what-is-offered-stays=
+
+Il silenzio non chiude niente. Se l'opera va avanti, si chiude ciò che scade, e il resto no.
+
+#+begin_src capitolato
+(claim moved News)                        ; l'opera è andata avanti senza un sì
+
+(claim silence-closes-nothing
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (open (after bench silence) offer) true))))
+
+(claim what-expires-goes
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (expires offer) true)
+       (≡ (open (after bench moved) offer) false))))
+
+(claim what-does-not-stays
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (expires offer) false)
+       (≡ (open (after bench moved) offer) true))))
+#+end_src
+
+** =who-listens-knows-what-is-open=
+
+Da ciò che è raccontato si sa che cosa è aperto: tutto, e nient'altro.
+
+#+begin_src capitolato
+(claim lived (→ (List News) Bench))       ; uno a cui è successo questo
+(claim heard (→ (List News) Offer Bool))  ; è aperta, per chi ne ha sentito gli eventi?
+
+(claim who-listens-knows-what-is-open
+  (Π ((history (List News)) (offer Offer))
+    (≡ (heard history offer) (open (lived history) offer))))
+#+end_src
+
+** =who-is-blocked-calls-you=
+
+Ti chiama chi non può andare avanti senza di te, e nessun altro. Una risposta non blocca nessuno.
+
+#+begin_src capitolato
+(claim blocks (→ Offer Bool))
+(claim calls  (→ Bench Bool))
+
+(claim who-is-blocked-calls
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (open bench offer) true)
+       (≡ (blocks offer) true)
+       (≡ (calls bench) true))))
+
+(claim who-calls-is-blocked
+  (Π ((bench Bench))
+    (→ (≡ (calls bench) true)
+       (Σ Offer
+         (λ (offer)
+           (× (≡ (open bench offer) true)
+              (≡ (blocks offer) true)))))))
+
+(claim a-reply-blocks-nobody
+  (Π ((offer Offer))
+    (→ (≡ (proposal offer) false)
+       (≡ (blocks offer) false))))
+#+end_src
+
+** =hushed-it-proposes-nothing=
+
+Zittito, non ha più proposte aperte. Le risposte restano: le puoi ancora guardare.
+
+#+begin_src capitolato
+(claim hush News)
+
+(claim no-proposal-is-open
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (proposal offer) true)
+       (≡ (open (after bench hush) offer) false))))
+
+(claim a-reply-is-still-there
+  (Π ((bench Bench) (offer Offer))
+    (→ (≡ (proposal offer) false)
+       (≡ (open bench offer) true)
+       (≡ (open (after bench hush) offer) true))))
+#+end_src
+
+* Che cosa scende
+
+Le tredici leggi del disegno, viste da qui. È un ragionamento, non una dimostrazione. Una domanda
+di oggi è una proposta aperta che blocca.
+
+| Legge di oggi                                          | Da dove viene                                             |
+|--------------------------------------------------------+-----------------------------------------------------------|
+| =an-answer-is-to-a-question/it-is-asked-no-more=       | un sì la chiude, un no la chiude                          |
+| =an-answer-is-to-a-question/nobody-asked-nobody-hears= | a ciò che non c'è non si dice né sì né no                 |
+| =stopped-it-asks-nothing=                              | =hushed-it-proposes-nothing=                              |
+| =who-listens-knows-if-it-waits=                        | =who-listens-knows-what-is-open=, che dice anche che cosa |
+| =an-answer-is-to-a-question/it-arrives-once=           | *a metà*: il sì. Che anche il no arrivi, no               |
+| =a-line-is-not-an-answer=                              | *a metà*: la riga non cambia l'opera. Che non parta, no   |
+| le altre sette                                         | non scendono: sono della fonte, non del banco             |
+
+Le sette sono l'avvio passato (due), dichiarare ciò che si racconta, potersi salvare, il gesto che
+non si sa fare (due), chi è uscito che tace. Valgono per ogni fonte di ogni mestiere, così come
+sono. I piani sono quindi due: *la fonte*, che sta sotto e non sa di mestieri, e *il banco*.
+
+Le due a metà dicono che il garzone ha qualcosa di suo: *sta aspettando*. Per questo un no gli deve
+arrivare, e una riga detta a lui in quel momento passerebbe per la risposta. Al gobbo non succede.
+
+* Che cosa si è provato
+
+I =claim= sono controllati da Bottega. Poi, fuori da questo repository, sono diventati test su tre
+banchi finti, un garzone, un gobbo e un revisore:
+
+- nessuna legge è rossa su nessuno dei tre: insieme non si contraddicono;
+- ventisei programmi sbagliati apposta sono tutti presi da almeno una legge. Il primo, un mestiere
+  che non porge mai niente, all'inizio passava: da lì viene =what-is-offered-is-there=;
+- per il gobbo otto =claim= su ventisette valgono a vuoto, perché non dà risposte, non blocca, e
+  tutto ciò che porge scade. Lo dicono le sue voci, e non più una dichiarazione falsa.
+
+I tre banchi sono scritti da chi ha scritto le leggi. Nessuna fonte vera è stata provata.
+
+* Che cosa queste leggi non vedono
+
+- *Un agente che decide da sé.* Se Claude Code è in una modalità in cui non chiede, cambia l'opera
+  e la fonte lo racconta soltanto. Si parla di ciò che passa dal banco.
+- *Quanto è largo un «sempre».* Lo dice =permission-always-is-no-wider=, che resta.
+- *Se arriva in tempo.* Per il gobbo è tutto, e nessuna legge misura il tempo.
+
+* Quanto costerebbe
+
+- =ask= e =answered= diventano una cosa porta e ciò che la chiude; =tool= resta del garzone.
+- =say= è l'imbeccata del garzone, e non di tutti.
+- =mestiere-state-after= tiene già ciò che è aperto; le mancano le risposte, che oggi tiene chi guarda.
+- Il contratto prende anche il mestiere, oltre alla fonte.
+- Strumenti, piano, aiutanti, obiettivi, modalità restano il racconto del garzone.
+
+* Da decidere
+
+1. *Il sì parziale.* Se prendi una parola della battuta, il resto è la stessa proposta o una nuova?
+   Qui un sì la chiude sempre, quindi è una nuova.
+2. *Un permesso invecchia?* Chiedi di scrivere un file, e intanto lo cambi tu. Qui il permesso non
+   scade, com'è oggi. Farlo scadere sarebbe più prudente, e più fastidioso.
+3. *Una risposta che è una domanda.* «Quale delle due?», e il turno finisce. Qui è una risposta, e
+   non ti chiama: si legge =•=, come oggi.
+4. *Dove sta il banco.* Qui in Mestiere, che allora sa che cosa hai guardato, o da chi guarda.
+5. *Quando farlo.* Con un mestiere vero solo, il garzone, il taglio è un'ipotesi. Il gobbo, scritto
+   per conto suo, la proverebbe prima di toccare questo codice.
