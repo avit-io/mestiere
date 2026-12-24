@@ -48,6 +48,21 @@ command, a file, what is searched; or else the first text there is."
         (seq-some (lambda (field) (and (stringp (cdr field)) (funcall text (cdr field)))) object)
         "")))
 
+;; Ready: the run has begun, ID is what the agent calls the conversation, and MODES those it can
+;; be put in; it is ready again when it begins another in the same run.  Mode: the agent is in
+;; its mode ID.  Said: a message of yours, or a turn it begins by itself.  Reply: text of the
+;; agent, as it comes, a piece at a time.  Use: it uses TOOL, and INPUT is what it gives it, as
+;; JSON.  Result: what a tool gave, TEXT, and whether it went well.  Note: what who stands
+;; between says: what went wrong between it and the agent, or that you stopped the turn.  Ask: it asks leave to
+;; use TOOL, or something else if TOOL is nil; REQUEST is what it asks, the options among them,
+;; and ID is what the answer says.  Answered: your answer to the request ID, yes or no.  Done:
+;; the turn has ended, well or not.  End: the process is no more.  Change: FILE was changed, and
+;; PATCH says how, a unified diff.  Plan: what the agent means to do, ENTRIES, each
+;; (STATUS . WHAT).  Helper: the agent sent a helper, ID, to do WHAT, and it works on its own.
+;; Aside: EVENT happened to the helper ID, not to the agent.  Helped: the helper ID is back, well
+;; or not, and TEXT is what it says.  Goal: you want TEXT of the garzone.  Reached: the agent says
+;; the goal NUMBER, from 1 in the order they were set, is reached; TEXT is what it says.
+;;
 ;; Not every agent says all of them: `mestiere-tells' says which, of each source.
 (sinopia-defdata mestiere-told
   (ready id modes)
