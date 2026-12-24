@@ -254,11 +254,18 @@ decide il piano: ciò che cambia il mondo lo dice Sinopia, e si chiede prima.
 
 Queste, e quelle qui sotto, sono scritte a mano: i loro test sono in =test/=.
 
-| Legge                                 | Che cosa dice                                          |
-|---------------------------------------+--------------------------------------------------------|
-| =mestiere-hook-codec-there-and-back=  | un hook scritto e riletto è lo stesso                  |
-| =mestiere-hook-codec-settles=         | un hook riscritto una volta non cambia più             |
-| =acp-patch-gives-the-new-text=        | la patch di una modifica, applicata al vecchio, dà il nuovo |
+| Legge                                      | Che cosa dice                                                              |
+|--------------------------------------------+----------------------------------------------------------------------------|
+| =mestiere-hook-codec-there-and-back=       | un hook scritto e riletto è lo stesso                                      |
+| =mestiere-hook-codec-settles=              | un hook riscritto una volta non cambia più                                 |
+| =acp-patch-gives-the-new-text=             | la patch di una modifica, applicata al vecchio, dà il nuovo                |
+| =the-patch-is-right-to-the-last-character= | e fino all'ultimo carattere, anche se cambia solo l'a capo in fondo        |
+| =an-edit-is-told-once=                     | una modifica è raccontata una volta sola, tutta, per quanti punti ne cambi |
+| =the-last-helper-back-leaves-it-idle=      | se il turno era già finito, quando torna l'ultimo aiutante è fermo         |
+| =the-goal-reached-is-the-one-said=         | raggiunto è l'obiettivo di cui l'agente dice il numero                     |
+| =compacting-changes-nothing=               | un riassunto di Claude Code non finisce e non comincia un turno            |
+| =a-command-that-fails-is-said-to-fail=     | un comando finito male è detto finito male, anche se non ha scritto niente |
+| =what-is-found-is-as-it-is-in-the-file=    | di ciò che cerca, il modello legge le righe come sono nel file             |
 
 * Che cosa le leggi non vedono
 

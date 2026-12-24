@@ -63,7 +63,7 @@
 
 (defun sources-test--hooks (_source n)
   "What can come from a terminal: the Nth."
-  (pcase (% n 9)
+  (pcase (% n 10)
     (0 '(key))
     (k (list 'hook
              (json-serialize
@@ -74,6 +74,7 @@
                 (4 '((hook_event_name . "Notification") (notification_type . "permission_prompt")))
                 (5 '((hook_event_name . "Notification") (notification_type . "idle_prompt")))
                 (6 '((hook_event_name . "PreToolUse") (tool_name . "Bash")))
+                (7 '((hook_event_name . "SessionStart") (source . "compact")))
                 (_ '((hook_event_name . "PermissionRequest") (tool_name . "Bash")
                      (tool_input (command . "rm"))))))))))
 

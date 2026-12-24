@@ -28,6 +28,10 @@
   (and (stringp text) (not (string-empty-p text))
        (split-string (string-remove-suffix "\n" text) "\n")))
 
+(defun mestiere-acp--ends-p (text)
+  "Whether TEXT ends with a newline, or has no line to end."
+  (or (not (stringp text)) (string-empty-p text) (string-suffix-p "\n" text)))
+
 (defun mestiere-acp--common (one two)
   "How many lines ONE and TWO, lists of lines, have the same from their start."
   (named-let count ((one one) (two two) (same 0))
@@ -38,12 +42,25 @@
 (defun mestiere-acp-patch (diff)
   "DIFF, what ACP says of a file that changes, as a unified diff.
 DIFF has the path, the old text, if the file was there, and the new.  The diff
-is a hunk: the lines that changed, and three lines around them."
+is a hunk: the lines that changed, and three lines around them.  If only one of
+the two ends with a newline, that is a change too: the last line of the other
+says that it has none, as in every unified diff."
   ;; shortcut: one hunk, however far apart the changes are; a hunk each when they are far.
   ;; And if an agent gives a piece of the file, not all of it, lines count from the piece.
   (let* ((file (alist-get 'path diff))
-         (old (mestiere-acp--lines (alist-get 'oldText diff)))
-         (new (mestiere-acp--lines (alist-get 'newText diff)))
+         (old-text (alist-get 'oldText diff))
+         (new-text (alist-get 'newText diff))
+         ;; If neither has it nothing is said: a piece of a file has no newline either.
+         (alike (or (null (mestiere-acp--lines old-text))
+                    (eq (mestiere-acp--ends-p old-text) (mestiere-acp--ends-p new-text))))
+         (lines-of (lambda (text)
+                     (let ((lines (mestiere-acp--lines text)))
+                       (if (or alike (mestiere-acp--ends-p text))
+                           lines
+                         (append (butlast lines)
+                                 (list (concat (car (last lines)) "\n\\ No newline at end of file")))))))
+         (old (funcall lines-of old-text))
+         (new (funcall lines-of new-text))
          (head (mestiere-acp--common old new))
          (tail (min (mestiere-acp--common (reverse old) (reverse new))
                     (- (length old) head) (- (length new) head)))
@@ -101,19 +118,20 @@ Helpers are not of the protocol: Claude Code says which calls are."
 (defun mestiere-acp--changes (update)
   "The changes a tool call tells, UPDATE: one for each diff, once it is done.
 It is done when the call has completed, or Claude Code gives what the tool
-answered; before, a diff is what the tool is to do.  Claude Code gives only the
-lines around the change as the old text, and its hunks beside it: those."
+answered; before, a diff is what the tool is to do.  Claude Code gives a diff
+for each place of the file that changed, with only the lines around it as the
+old text, and beside them the hunks of all: then those are the one change."
   (let* ((response (alist-get 'toolResponse (mestiere-acp--claude update)))
-         (hunks (alist-get 'structuredPatch response)))
-    (and (or (equal (alist-get 'status update) "completed") response)
-         (seq-map (lambda (diff)
-                    (let ((file (alist-get 'path diff)))
-                      (mestiere-told-change
-                       file (if (and (vectorp hunks) (> (length hunks) 0))
-                                (mestiere-acp--hunks file hunks)
-                              (mestiere-acp-patch diff)))))
-                  (seq-filter (lambda (part) (equal (alist-get 'type part) "diff"))
-                              (alist-get 'content update))))))
+         (hunks (alist-get 'structuredPatch response))
+         (diffs (seq-filter (lambda (part) (equal (alist-get 'type part) "diff"))
+                            (alist-get 'content update))))
+    (cond ((not (or (equal (alist-get 'status update) "completed") response)) nil)
+          ((and diffs (vectorp hunks) (> (length hunks) 0))
+           (let ((file (alist-get 'path (car diffs))))
+             (list (mestiere-told-change file (mestiere-acp--hunks file hunks)))))
+          (t (seq-map (lambda (diff)
+                        (mestiere-told-change (alist-get 'path diff) (mestiere-acp-patch diff)))
+                      diffs)))))
 
 (defun mestiere-acp--ended (update)
   "The event of a tool call that has ended, UPDATE, well or not, in a list.

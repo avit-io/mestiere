@@ -201,5 +201,152 @@ Nil if the lines the patch says were there are not."
     ;; A file that was not there.
     (should (equal (funcall patch nil "x\ny\n") "--- f\n+++ f\n@@ -0,0 +1,2 @@\n+x\n+y\n"))))
 
+;;;; An edit, as Claude Code sends it
+
+;; An edit is its places, each (GAP DROPPED ADDED): so many lines that stay, then so many that go
+;; and so many that come in their place.  Between two places there are too many lines for one hunk.
+
+(defun reading-test--edit-places (edit)
+  "The places of EDIT with their lines: (KEPT DROPPED ADDED) each, and the lines after the last."
+  (let ((lines (lambda (what place count)
+                 (seq-map (lambda (n) (format "%s %d.%d" what place n)) (number-sequence 1 count)))))
+    (append (seq-map-indexed (pcase-lambda (`(,gap ,dropped ,added) place)
+                               (list (funcall lines "stays" place gap) (funcall lines "goes" place dropped)
+                                     (funcall lines "comes" place added)))
+                             edit)
+            (list (list (funcall lines "stays" (length edit) 3) nil nil)))))
+
+(defun reading-test-old-lines (edit)
+  (seq-mapcat (pcase-lambda (`(,kept ,dropped ,_)) (append kept dropped)) (reading-test--edit-places edit)))
+(defun reading-test-new-lines (edit)
+  (seq-mapcat (pcase-lambda (`(,kept ,_ ,added)) (append kept added)) (reading-test--edit-places edit)))
+
+(defun reading-test--hunks (edit)
+  "The hunks of EDIT, as the structuredPatch of Claude Code: three lines around each place."
+  (named-let next ((places (reading-test--edit-places edit)) (old 0) (new 0) (hunks nil))
+    (pcase places
+      (`((,kept ,dropped ,added) . ,(and rest `((,after . ,_) . ,_)))
+       (let ((from (- (length kept) 3)))
+         (next rest (+ old (length kept) (length dropped)) (+ new (length kept) (length added))
+               (append hunks
+                       (list `((oldStart . ,(+ old from 1)) (oldLines . ,(+ 6 (length dropped)))
+                               (newStart . ,(+ new from 1)) (newLines . ,(+ 6 (length added)))
+                               (lines . ,(vconcat (seq-map (lambda (line) (concat " " line)) (seq-drop kept from))
+                                                  (seq-map (lambda (line) (concat "-" line)) dropped)
+                                                  (seq-map (lambda (line) (concat "+" line)) added)
+                                                  (seq-map (lambda (line) (concat " " line)) (seq-take after 3))))))))))
+      (_ hunks))))
+
+(defun reading-test-told-of (edit)
+  "The patches read in what claude-agent-acp sends of EDIT: a diff a hunk, and all the hunks beside."
+  (let* ((hunks (reading-test--hunks edit))
+         (side (lambda (hunk mark)
+                 (mapconcat (lambda (line) (substring line 1))
+                            (seq-remove (lambda (line) (eq (aref line 0) mark)) (alist-get 'lines hunk))
+                            "\n")))
+         (update `((sessionUpdate . "tool_call_update") (toolCallId . "t")
+                   (_meta (claudeCode (toolName . "Edit")
+                                      (toolResponse (filePath . "f") (structuredPatch . ,(vconcat hunks)))))
+                   (content . ,(vconcat (seq-map (lambda (hunk)
+                                                   `((type . "diff") (path . "f")
+                                                     (oldText . ,(funcall side hunk ?+))
+                                                     (newText . ,(funcall side hunk ?-))))
+                                                 hunks))))))
+    (seq-map (pcase-lambda (`(change ,_ ,patch)) patch)
+             (mestiere-acp-read `((method . "session/update") (params (update . ,update)))))))
+
+(defun reading-test-patched (patches lines)
+  "LINES after PATCHES, each hunk where it says, or an error if the lines there are not those."
+  (pcase-let ((`(,at ,made)
+               (seq-reduce
+                (pcase-lambda (`(,at ,made) line)
+                  (let ((text (substring line 1)))
+                    (cond ((string-match "\\`@@ -\\([0-9]+\\)" line)
+                           (let ((to (1- (string-to-number (match-string 1 line)))))
+                             (list to (append made (seq-subseq lines at to)))))
+                          ((eq (aref line 0) ?+) (list at (append made (list text))))
+                          ((not (equal text (nth at lines))) (error "Not the line there: %s" text))
+                          ((eq (aref line 0) ?-) (list (1+ at) made))
+                          (t (list (1+ at) (append made (list text)))))))
+                (seq-mapcat (lambda (patch) (seq-drop (split-string patch "\n" t) 2)) patches)
+                (list 0 nil))))
+    (append made (seq-drop lines at))))
+
+(defun reading-test-gen-edit ()
+  "A generator of edits that change something, in one place or in more."
+  (sinopia-gen-map (lambda (places) (or places '((7 1 1))))
+                   (sinopia-gen-list
+                    (sinopia-gen-tuple (list (sinopia-gen-element '(7 8 12))
+                                             (sinopia-gen-element '(1 2)) (sinopia-gen-element '(0 1 2)))))))
+
+(sinopia-law-ert
+ (sinopia-law 'an-edit-is-told-once
+              "A change of a file is told once, all of it, however many places of it change."
+              (list (reading-test-gen-edit))
+              (lambda (edit)
+                (let ((told (reading-test-told-of edit)))
+                  (and (= (length told) 1)
+                       (equal (reading-test-patched told (reading-test-old-lines edit))
+                              (reading-test-new-lines edit)))))))
+
+(defun reading-test-patch (before after)
+  (mestiere-acp-patch `((path . "f") (oldText . ,before) (newText . ,after))))
+
+(defun reading-test-applied (patch before)
+  "BEFORE after PATCH: its lines, and whether the last ends with a newline.
+The patch says it with a line after the last one of a side, if it changes."
+  (let* ((lines (split-string patch "\n" t))
+         (bare (lambda (mark)
+                 (seq-some #'identity
+                           (seq-mapn (lambda (line next) (and (memq (aref line 0) mark) (eq (aref next 0) ?\\)))
+                                     lines (cdr lines)))))
+         (after (reading-test-patched
+                 (list (mapconcat (lambda (line) (concat line "\n"))
+                                  (seq-remove (lambda (line) (eq (aref line 0) ?\\)) lines) ""))
+                 (split-string (string-remove-suffix "\n" before) "\n"))))
+    (concat (string-join after "\n")
+            (cond ((null after) "")
+                  ((funcall bare '(?+ ?\s)) "")
+                  ((funcall bare '(?-)) "\n")
+                  ((string-suffix-p "\n" before) "\n")
+                  (t "")))))
+
+(sinopia-law-ert
+ (sinopia-law 'the-patch-is-right-to-the-last-character
+              "Applied to the old text the patch gives the new, also if only the last newline changes."
+              (list (sinopia-gen-string "ab\n\n") (sinopia-gen-string "ab\n\n"))
+              (lambda (before after)
+                (if (string-empty-p before) 'beside
+                  (equal (reading-test-applied (reading-test-patch before after) before) after)))))
+
+;;;; What follows from an event
+
+(ert-deftest the-last-helper-back-leaves-it-idle ()
+  "If the turn had ended, when the last helper is back it is idle; and not before."
+  (let ((after (lambda (events)
+                 (car (seq-reduce #'mestiere-state-after events (list (mestiere-state-idle)))))))
+    (should (equal (funcall after '((said "x") (helper "a" "r") (helper "b" "r") (done t) (helped "a" t "")))
+                   '(working)))
+    (should (equal (funcall after '((said "x") (helper "a" "r") (done t) (helped "a" t ""))) '(idle)))
+    (should (equal (funcall after '((said "x") (helper "a" "r") (helped "a" t ""))) '(working)))))
+
+(ert-deftest the-goal-reached-is-the-one-said ()
+  "Of two goals that say the same, the one whose number is said is reached."
+  (should (equal (seq-reduce #'mestiere-goals-after '((goal "a") (goal "a") (reached 2 "a") (reached 3 "a")) nil)
+                 '(("a") ("a" . t)))))
+
+(ert-deftest compacting-changes-nothing ()
+  "A summary Claude Code makes, in the middle of a turn or not, ends none and begins none."
+  (let* ((hook (lambda (json) (mestiere-news-came 1 (list 'hook json))))
+         (live (lambda (news) (seq-reduce (lambda (source one) (car (mestiere-after source one)))
+                                          news (mestiere-hooks))))
+         (compact (funcall hook "{\"hook_event_name\":\"SessionStart\",\"source\":\"compact\"}")))
+    (seq-do (lambda (news)
+              (let ((source (funcall live news)))
+                (should (equal (mestiere-after source compact) (list source)))))
+            (list '((begin))
+                  (list '(begin) (funcall hook "{\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"go\"}"))
+                  (list '(begin) (funcall hook "{\"hook_event_name\":\"PermissionRequest\",\"tool_name\":\"Bash\"}"))))))
+
 (provide 'reading-test)
 ;;; reading-test.el ends here

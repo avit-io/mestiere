@@ -77,7 +77,7 @@ agente sia.
 | =(aside id event)=      | è successo all'aiutante            |
 | =(helped id ok text)=   | l'aiutante è tornato               |
 | =(goal text)=           | gli hai dato un obiettivo          |
-| =(reached text)=        | dice che è raggiunto               |
+| =(reached number text)= | dice che è raggiunto               |
 | =(note text)=           | c'è qualcosa da dirti              |
 
 Da questi viene come sta, con =mestiere-state-after=: fermo, lavora, aspetta,

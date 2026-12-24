@@ -8,6 +8,7 @@
 (require 'ert)
 (require 'seq)
 (require 'sinopia-effect)
+(require 'sinopia-law)
 (require 'mestiere)
 
 (ert-deftest harness-asks-the-model-in-its-language ()
@@ -164,6 +165,48 @@
                                                    '("c" "run" "{\"command\":[\"make\"]}") folder))
                       'err)))
       (delete-directory folder t))))
+
+;;;; What the model hears of a command
+
+(defun harness-test--model-hears (planned result)
+  "What the model hears when the one command of PLANNED ends with RESULT."
+  (pcase-let ((`(ok ((,_ ,_ ,then))) planned))
+    (mapconcat (pcase-lambda (`(out ,text)) text) (funcall then result) "")))
+
+(defun harness-test-said-to-fail-p (code printed)
+  (string-prefix-p (format "It failed (%d)" code)
+                   (harness-test--model-hears (mestiere-harness-run-command '((command "test" "-f" "x")) "/")
+                                      (sinopia-err (list 'exit code printed "")))))
+
+(defun harness-test-found (lines)
+  "LINES, all found by ripgrep in one file of a folder, as the model reads them."
+  (let ((folder (file-name-as-directory (file-truename temporary-file-directory))))
+    (seq-map (lambda (line) (string-trim-left line "a\\.sh:[0-9]+:"))
+             (split-string
+              (harness-test--model-hears
+               (mestiere-harness-search '((pattern . ".")) folder)
+               (sinopia-ok (apply #'concat (seq-map-indexed
+                                            (lambda (line place) (format "%sa.sh:%d:%s\n" folder (1+ place) line))
+                                            lines))))
+              "\n" t))))
+
+(defun harness-test-gen-lines ()
+  "A generator of lines of a file, and some name the folder the file is in."
+  (let ((folder (file-name-as-directory (file-truename temporary-file-directory))))
+    (sinopia-gen-list
+     (sinopia-gen-element (list "make" (concat "cd " folder "build") (concat folder "run") "x = 1")))))
+
+(sinopia-law-ert
+ (sinopia-law 'a-command-that-fails-is-said-to-fail
+              "A command that ends badly is said to, also if it printed nothing."
+              (list (sinopia-gen-element '(1 1 2 127)) (sinopia-gen-element '("" "" "no such file\n")))
+              #'harness-test-said-to-fail-p))
+
+(sinopia-law-ert
+ (sinopia-law 'what-is-found-is-as-it-is-in-the-file
+              "Of what it searches the model reads the lines as they are in the file."
+              (list (harness-test-gen-lines))
+              (lambda (lines) (equal (harness-test-found lines) lines))))
 
 (provide 'harness-test)
 ;;; harness-test.el ends here
