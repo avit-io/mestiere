@@ -184,7 +184,7 @@ And nothing is typed to who asks: it would be taken for your answer."
                         t)
                   (seq-map #'mestiere-move-tell events))))
          (_ (list source))))
-      (`(ended ,(pred (equal run))) (list (list 'hooks run nil nil) (mestiere-move-tell (mestiere-told-end))))
+      (`(ended ,(pred (equal run)) ,_) (list (list 'hooks run nil nil) (mestiere-move-tell (mestiere-told-end))))
       (_ (list source)))))
 
 (provide 'mestiere-hooks)

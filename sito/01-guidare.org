@@ -52,7 +52,8 @@ quella vecchia.
     (seq-map #'cadr (seq-filter (lambda (move) (eq (car move) 'tell)) moves))))
 #+end_src
 
-*Fare le mosse.* Un evento si mostra, un messaggio si manda.
+*Fare le mosse.* Un evento si mostra, una riga si manda. Che cosa c'è nella riga
+lo sa la fonte: qui non c'è niente di ACP, né di JSON.
 
 #+begin_src emacs-lisp
 (defun guida-move (process move)
@@ -61,12 +62,13 @@ quella vecchia.
     (`(tell ,event)
      (setq guida-how (mestiere-state-after guida-how event))
      (princ (format "%-8s %s\n" (caar guida-how) (truncate-string-to-width (format "%S" event) 90))))
-    (`(send ,_ ,message)
-     (process-send-string process (concat (json-serialize message) "\n")))))
+    (`(send ,_ ,line)
+     (process-send-string process (concat line "\n")))))
 #+end_src
 
-*Dire che cosa succede.* Una riga dal processo è =(came 1 MESSAGGIO)=, il tuo
-sì è =(answer ID t)=, e se il processo finisce è =(ended 1)=. Il numero è
+*Dire che cosa succede.* Una riga dal processo è =(came 1 RIGA)=, il tuo
+sì è =(answer ID t)=, e se il processo finisce è
+=(ended 1 nil)=. Il numero è
 l'avvio: se ne parte un altro, ciò che il primo aveva ancora da dire non
 conta, e non devi ricordartelo tu.
 

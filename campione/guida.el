@@ -22,8 +22,8 @@
     (`(tell ,event)
      (setq guida-how (mestiere-state-after guida-how event))
      (princ (format "%-8s %s\n" (caar guida-how) (truncate-string-to-width (format "%S" event) 90))))
-    (`(send ,_ ,message)
-     (process-send-string process (concat (json-serialize message) "\n")))))
+    (`(send ,_ ,line)
+     (process-send-string process (concat line "\n")))))
 
 (defun guida-happens (process news)
   "NEWS happens to the agent in PROCESS.  Give the events it told."
@@ -33,14 +33,11 @@
     (seq-map #'cadr (seq-filter (lambda (move) (eq (car move) 'tell)) moves))))
 
 (defun guida-lines (process text)
-  "TEXT comes from PROCESS: a message a line, what is left for the next time."
+  "TEXT comes from PROCESS: whole lines, and what is left is for the next time."
   (let ((lines (split-string (concat (process-get process 'left) text) "\n")))
     (process-put process 'left (car (last lines)))
     (seq-do (lambda (line)
-              (pcase (ignore-errors (json-parse-string line :object-type 'alist :null-object nil))
-                ('nil nil)
-                (message (setq guida-news
-                               (append guida-news (list (mestiere-news-came 1 message)))))))
+              (setq guida-news (append guida-news (list (mestiere-news-came 1 line)))))
             (butlast lines))))
 
 (defun guida-run (process text)
@@ -60,12 +57,12 @@
                 (setq guida-news (cdr guida-news))
                 (next (guida-happens process news))))
              ((process-live-p process) (accept-process-output process 1) (next nil))
-             (t (guida-happens process (mestiere-news-ended 1))))))))
+             (t (guida-happens process (mestiere-news-ended 1 nil))))))))
 
 (pcase command-line-args-left
   (`(,folder ,text . ,command)
    (setq command-line-args-left nil)
-   (setq guida-source (mestiere-acp `((cwd . ,(expand-file-name folder)) (mcpServers . []))))
+   (setq guida-source (mestiere-acp folder))
    (let ((default-directory (file-name-as-directory (expand-file-name folder))))
      (guida-run (make-process :name "agente" :command command :connection-type 'pipe :coding 'utf-8
                               :stderr (get-buffer-create " errori") :filter #'guida-lines)

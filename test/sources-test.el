@@ -8,6 +8,7 @@
 
 (require 'ert)
 (require 'seq)
+(require 'sinopia-law)
 (require 'mestiere)
 (require 'mestiere-contract)
 (require 'piccione)
@@ -30,8 +31,16 @@
   "UPDATE of a session, as a message of ACP."
   `((method . "session/update") (params (sessionId . "s") (update . ,update))))
 
+(defun sources-test--line (message)
+  "MESSAGE, an alist, as the line an agent writes."
+  (json-serialize message))
+
 (defun sources-test--acp (source n)
-  "What can come to SOURCE, that speaks ACP: the Nth message."
+  "What can come to SOURCE, that speaks ACP: the Nth line."
+  (sources-test--line (sources-test--message source n)))
+
+(defun sources-test--message (source n)
+  "The message of the Nth line that can come to SOURCE."
   (pcase-let* ((`(acp ,_ ,_ ,_ ,_ ,_ ,sent ,_) source)
                (answer (pcase (car sent)
                          ('nil '((id . 99) (result)))
@@ -87,7 +96,7 @@
     (_ (format "chiede %s posso?" (mestiere-contract-id (% n 3))))))
 
 (mestiere-contract "loop" (mestiere-loop "s") #'sources-test--loop)
-(mestiere-contract "acp" (mestiere-acp '((cwd . "/w") (mcpServers . []))) #'sources-test--acp)
+(mestiere-contract "acp" (mestiere-acp "/w") #'sources-test--acp)
 (mestiere-contract "hooks" (mestiere-hooks) #'sources-test--hooks)
 (mestiere-contract "piccione" (piccione) #'sources-test--piccione)
 
@@ -105,32 +114,102 @@
     (should (sources-test--moves (mestiere-loop "s") '(begin) '(say "a") `(came 1 ,call) '(stop)
                                  '(say "b") `(came 2 ,call) '(came 2 (gave t "new"))))))
 
+(defun sources-test--acp-moves (&rest news)
+  "The moves of the last of NEWS, to an agent that speaks ACP.
+A message is that it came, and what goes to the agent is read again."
+  (seq-map (lambda (move)
+             (pcase move
+               (`(send ,run ,line)
+                (list 'send run (json-parse-string line :object-type 'alist :null-object nil)))
+               (_ move)))
+           (apply #'sources-test--moves (mestiere-acp "/w")
+                  (seq-map (lambda (one)
+                             (if (consp (car one)) (mestiere-news-came 1 (sources-test--line one)) one))
+                           news))))
+
+(defconst sources-test--begun
+  '((begin) ((id . 0) (result)) ((id . 1) (result (sessionId . "s"))))
+  "What happens to an agent that speaks ACP until it is ready.")
+
+(ert-deftest acp-says-who-asks-and-where ()
+  "The first messages: who speaks, what it can do, the folder without a slash, the tools."
+  (let* ((source (mestiere-acp "/w/api/" [((name . "t"))] nil '("ponteggio" "0.1.0")))
+         (begun (mestiere-after source '(begin))))
+    (should (equal (cdr begun)
+                   '((send 1 "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":0,\"params\":{\"clientInfo\":{\"name\":\"ponteggio\",\"version\":\"0.1.0\"},\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":false,\"writeTextFile\":false}}}}"))))
+    (should (equal (cdr (mestiere-after (car begun) '(came 1 "{\"id\":0,\"result\":{}}")))
+                   '((send 1 "{\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"id\":1,\"params\":{\"cwd\":\"/w/api\",\"mcpServers\":[{\"name\":\"t\"}]}}"))))
+    ;; Other tools, from the next run on.
+    (should (equal (nth 2 (mestiere-acp-with source [])) (nth 2 (mestiere-acp "/w/api" nil nil '("ponteggio" "0.1.0")))))))
+
 (ert-deftest acp-leaves-nobody-without-an-answer ()
   "A turn that ends with a request open: the agent is told that nobody will answer it."
-  (should (equal (sources-test--moves
-                  (mestiere-acp nil) '(begin) '(came 1 ((id . 0) (result)))
-                  '(came 1 ((id . 1) (result (sessionId . "s")))) '(say "go")
-                  '(came 1 ((id . 7) (method . "session/request_permission")
-                            (params (toolCall (title . "Bash")) (options . []))))
-                  '(came 1 ((id . 2) (result (stopReason . "end_turn")))))
+  (should (equal (apply #'sources-test--acp-moves
+                        (append sources-test--begun
+                                '((say "go")
+                                  ((id . 7) (method . "session/request_permission")
+                                   (params (toolCall (title . "Bash")) (options . [])))
+                                  ((id . 2) (result (stopReason . "end_turn"))))))
                  '((send 1 ((jsonrpc . "2.0") (id . 7) (result (outcome (outcome . "cancelled")))))
                    (tell (answered 7 nil))
                    (tell (done t))))))
 
 (ert-deftest acp-says-when-it-took-another-mode ()
-  "Asked for a mode, the agent takes another, and says so before it answers."
-  (let ((begun (list '(begin) '(came 1 ((id . 0) (result)))
-                     '(came 1 ((id . 1) (result (sessionId . "s")))) '(mode "auto"))))
-    (should (equal (apply #'sources-test--moves (mestiere-acp nil)
-                          (append begun '((came 1 ((id . 2) (result))))))
-                   '((tell (mode "auto")))))
-    (should (equal (apply #'sources-test--moves (mestiere-acp nil)
-                          (append begun
-                                  (list (list 'came 1 (sources-test--update
-                                                       '((sessionUpdate . "current_mode_update")
-                                                         (currentModeId . "default"))))
-                                        '(came 1 ((id . 2) (result))))))
-                   '((tell (note "the agent took default, not auto")))))))
+  "The mode one asked for is told once, when the agent answers; another, as soon as it says it."
+  (let ((asked (append sources-test--begun '((mode "auto"))))
+        (took (lambda (mode) (sources-test--update `((sessionUpdate . "current_mode_update")
+                                                     (currentModeId . ,mode)))))
+        (yes '((id . 2) (result)))
+        (no '((id . 2) (error (message . "No such mode"))))
+        (moves #'sources-test--acp-moves))
+    (should (equal (apply moves (append asked (list yes))) '((tell (mode "auto")))))
+    (should (equal (apply moves (append asked (list (funcall took "auto")))) nil))
+    (should (equal (apply moves (append asked (list (funcall took "auto") yes))) '((tell (mode "auto")))))
+    (should (equal (apply moves (append asked (list (funcall took "default")))) '((tell (mode "default")))))
+    (should (equal (apply moves (append asked (list (funcall took "default") yes)))
+                   '((tell (note "the agent took default, not auto")))))
+    (should (equal (apply moves (append asked (list no))) '((tell (note "No such mode")))))))
+
+(ert-deftest acp-says-why-what-was-asked-has-failed ()
+  "A process that ends with something asked of it: one reads that it ended, and why if it is known."
+  (should (equal (sources-test--acp-moves '(begin) '(ended 1 "exited with code 1"))
+                 '((tell (note "Agent process ended before completing request: exited with code 1"))
+                   (tell (end)))))
+  (should (equal (apply #'sources-test--acp-moves (append sources-test--begun '((ended 1 "killed"))))
+                 '((tell (end))))))
+
+(defun sources-test--broken (n)
+  "A line that is not as it should be: the Nth.
+It is a message where a value, one or another, is of another kind; or no message."
+  (let* ((kinds '("7" "\"x\"" "[]" "{}" "[1,{}]" "null" "true"))
+         (kind (nth (% n (length kinds)) kinds))
+         (whole ["{\"id\":@}" "{\"id\":0,\"result\":@}" "{\"id\":1,\"result\":@}" "{\"id\":2,\"result\":@}"
+                 "{\"id\":1,\"result\":{\"sessionId\":\"s\",\"modes\":@}}"
+                 "{\"id\":1,\"result\":{\"sessionId\":\"s\",\"modes\":{\"availableModes\":@}}}"
+                 "{\"id\":2,\"error\":@}" "{\"id\":2,\"error\":{\"message\":@}}" "{\"method\":@}"
+                 "{\"method\":\"session/update\",\"params\":@}"
+                 "{\"method\":\"session/update\",\"params\":{\"update\":@}}"
+                 "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"tool_call\",\"rawInput\":@}}}"
+                 "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"tool_call_update\",\"status\":\"completed\",\"content\":@}}}"
+                 "{\"id\":9,\"method\":\"session/request_permission\",\"params\":@}"
+                 "{\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"toolCall\":{\"title\":\"x\"},\"options\":@}}"
+                 "{\"id\":@,\"method\":\"session/request_permission\",\"params\":{\"toolCall\":{\"title\":\"x\"}}}"
+                 "@" "" "{" "npm warn"]))
+    (string-replace "@" kind (aref whole (% (/ n (length kinds)) (length whole))))))
+
+(sinopia-law-ert
+ (sinopia-law 'acp-no-line-breaks-it
+              "Whatever the agent writes, a message or not, it is read without an error."
+              (list (sinopia-gen-list (sinopia-gen-element (number-sequence 0 279))))
+              (lambda (numbers)
+                (let ((live (lambda (news) (seq-reduce (lambda (source one) (car (mestiere-after source one)))
+                                                       news (mestiere-acp "/w"))))
+                      (lines (seq-map (lambda (n) (mestiere-news-came 1 (sources-test--broken n))) numbers))
+                      (begun (seq-map (lambda (one)
+                                        (if (consp (car one)) (mestiere-news-came 1 (sources-test--line one)) one))
+                                      sources-test--begun)))
+                  (and (funcall live (cons '(begin) lines))
+                       (funcall live (append begun '((say "go")) lines '((answer 9 t)) lines '((stop)) lines '((ended 1 nil)))))))))
 
 (ert-deftest hooks-hear-the-key-you-answer-with ()
   "In a terminal your answer is a key: it closes what was asked, and it is nothing otherwise."

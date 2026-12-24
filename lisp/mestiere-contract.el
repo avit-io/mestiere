@@ -42,7 +42,7 @@ The laws try answers to these: what comes must ask with them."
                (2 (mestiere-news-mode "plan"))
                ((or 3 4) (mestiere-news-came (1- run) (funcall came)))
                (5 (mestiere-news-failed (- run (% more 2)) "it broke"))
-               (6 (mestiere-news-ended (- run (% more 4))))
+               (6 (mestiere-news-ended (- run (% more 4)) (and (= 0 (% more 3)) "it broke")))
                (7 (if (= 0 (% more 3)) (mestiere-news-begin) (mestiere-news-came run (funcall came))))
                (8 (mestiere-news-answer (or (car (mestiere-asked source)) (mestiere-contract-id 0)) t))
                (_ (mestiere-news-came run (funcall came))))))))
@@ -124,7 +124,7 @@ The laws try answers to these: what comes must ask with them."
 
 (defun mestiere-law-end (source)
   "The process of SOURCE is no more."
-  (mestiere-news-ended (mestiere-run source)))
+  (mestiere-news-ended (mestiere-run source) nil))
 
 (defun mestiere-law-begins-p (news)
   "Whether NEWS can be that a run begins."
